@@ -1,0 +1,255 @@
+"""Scheduler worker: tick loop wired into the API lifespan (no extra process).
+
+- Ticks every 30s, reads schedule live from DB (admin edits apply instantly).
+- Interval cycles + fixed-time force runs (once per time per day).
+- Parallel monitors (staggered starts), sequential targets with budget gaps.
+- Writes AppLog rows + monitor last_check; never stores passwords.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import time
+from datetime import datetime
+
+from . import scheduler as S
+from .scheduler import IST, STATUS
+
+_tick_task: asyncio.Task | None = None
+_lock_fd = None
+
+
+def _single_instance() -> bool:
+    """File lock so two API servers never scrape twice (ban risk).
+
+    Returns True when this process owns the scheduler lock.
+    """
+    import fcntl
+    from pathlib import Path
+
+    global _lock_fd
+    lock_path = Path(__file__).resolve().parent.parent.parent / ".scheduler.lock"
+    _lock_fd = open(lock_path, "w")
+    try:
+        fcntl.flock(_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+_last_prune = 0.0
+PRUNE_EVERY_SEC = 1800  # hourly, not per-cycle (a cycle is 30 min anyway)
+
+
+def _db_prune() -> None:
+    """Bounded growth: logs keep latest 2000, profile history 20/target.
+
+    Without this the DB grows forever on a 24x7 laptop. Detections and
+    media snapshots are history and are never pruned here. Throttled to
+    hourly: pruning costs one query per target, which is pure waste at
+    30-min cycles.
+    """
+    global _last_prune
+    now = time.time()
+    if now - _last_prune < PRUNE_EVERY_SEC:
+        return
+    _last_prune = now
+    from sqlalchemy import desc
+
+    from ..db import SessionLocal
+    from ..models import AppLog, ProfileCheck, Target
+
+    db = SessionLocal()
+    try:
+        cutoff = db.query(AppLog.id).order_by(desc(AppLog.id)).offset(2000).limit(1).scalar()
+        if cutoff is not None:
+            db.query(AppLog).filter(AppLog.id < cutoff).delete(synchronize_session=False)
+        for (tid,) in db.query(Target.id).all():
+            keep = (
+                db.query(ProfileCheck.id)
+                .filter_by(target_id=tid)
+                .order_by(desc(ProfileCheck.checked_at))
+                .offset(20)
+                .limit(1)
+                .scalar()
+            )
+            if keep is not None:
+                db.query(ProfileCheck).filter(
+                    ProfileCheck.target_id == tid, ProfileCheck.id < keep
+                ).delete(synchronize_session=False)
+        db.commit()
+    finally:
+        db.close()
+
+
+def _db_settings() -> dict[str, str]:
+    from ..db import SessionLocal
+    from ..models import Setting
+
+    db = SessionLocal()
+    try:
+        return {r.key: r.value for r in db.query(Setting).all()}
+    finally:
+        db.close()
+
+
+def _db_snapshot() -> tuple[list[dict], list[str]]:
+    """Returns (monitors with targets, fixed-5 mapping check info).
+
+    Single JOIN, not N+1: this ran once per cycle and used to issue one
+    query per monitor-target link (50+ queries every 30 min).
+    """
+    from ..db import SessionLocal
+    from ..models import Monitor, MonitorTarget, Target
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(Monitor.name, Monitor.status, Target.username)
+            .join(MonitorTarget, MonitorTarget.monitor_id == Monitor.id)
+            .join(Target, Target.id == MonitorTarget.target_id)
+            .all()
+        )
+        by_name: dict[str, dict] = {}
+        for name, status, username in rows:
+            entry = by_name.setdefault(
+                name, {"name": name, "status": status, "targets": []}
+            )
+            entry["targets"].append(username)
+        for entry in by_name.values():
+            entry["targets"] = sorted(entry["targets"])
+        out = sorted(by_name.values(), key=lambda e: e["name"])
+        # Keep monitors that currently have no targets (the inner join drops
+        # them) so the session count in /schedule/status stays truthful.
+        linked = set(by_name)
+        for m in db.query(Monitor).order_by(Monitor.name).all():
+            if m.name not in linked:
+                out.append({"name": m.name, "status": m.status, "targets": []})
+        out.sort(key=lambda e: e["name"])
+        return out, []
+    finally:
+        db.close()
+
+
+def _db_log(tone: str, message: str) -> None:
+    from ..db import SessionLocal
+    from ..models import AppLog
+
+    db = SessionLocal()
+    try:
+        db.add(AppLog(tone=tone, message=message[:500]))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _db_touch_monitors(names: list[str], stamp: str) -> None:
+    from ..db import SessionLocal
+    from ..models import Monitor
+
+    db = SessionLocal()
+    try:
+        for n in names:
+            m = db.query(Monitor).filter_by(name=n).first()
+            if m:
+                m.last_check = stamp
+        db.commit()
+    finally:
+        db.close()
+
+
+async def run_cycle(reason: str) -> str:
+    if STATUS.cycle_active:
+        return "skip: previous cycle still running"
+    STATUS.cycle_active = True
+    try:
+        from . import checker  # lazy: keeps API import light, avoids cycles
+        settings = await asyncio.to_thread(_db_settings)
+        sched = S.load_schedule(settings)
+        monitors, _ = await asyncio.to_thread(_db_snapshot)
+        live = [m for m in monitors if m["status"] in ("Live", "Unverified", "Expiring")]
+        mapping = S.build_mapping(live)
+        mode, interval = S.current_mode(sched)
+
+        async def one(mname: str, tlist: list[str]) -> int:
+            await asyncio.sleep(random.uniform(0, 45))  # stagger starts
+            if checker.backoff_active(mname):
+                return 0
+            res = await S.run_monitor_cycle(mname, tlist, sched, interval, check_fn=checker.check_one)
+            # Count real checks only: skip gap lines + skipped/backoff lines.
+            return sum(
+                1 for r in res
+                if ": " in r and not r.startswith("gap ")
+                and "skipped" not in r and "backoff" not in r
+            )
+
+        counts = await asyncio.gather(*(one(n, t) for n, t in mapping.items()))
+        total = sum(counts)
+        stamp = datetime.now(IST).strftime("%d %b %H:%M")
+        STATUS.last_cycle = stamp
+        STATUS.last_result = f"{reason}: {len(mapping)} sessions, {total} targets"
+        await asyncio.to_thread(_db_touch_monitors, list(mapping.keys()), stamp)
+        await asyncio.to_thread(_db_log, "ok", f"Cycle finished · {len(mapping)} sessions · {total} targets ({reason})")
+        await asyncio.to_thread(_db_prune)
+        return STATUS.last_result
+    except Exception as exc:  # noqa: BLE001 — worker must never die
+        await asyncio.to_thread(_db_log, "warn", f"Cycle failed: {exc!r}"[:500])
+        return f"error: {exc!r}"
+    finally:
+        STATUS.cycle_active = False
+
+
+async def _tick_loop() -> None:
+    last_run = 0.0
+    today = ""
+    while True:
+        try:
+            now = datetime.now(IST)
+            day_key = now.strftime("%Y-%m-%d")
+            if day_key != today:
+                today = day_key
+                STATUS.fixed_fired_today.clear()
+            settings = await asyncio.to_thread(_db_settings)
+            sched = S.load_schedule(settings)
+            mode, interval = S.current_mode(sched, now)
+            STATUS.running = True
+            STATUS.mode = mode
+            STATUS.interval_min = interval
+            hm = now.strftime("%H:%M")
+            due_fixed = hm in sched.fixed_times and hm not in STATUS.fixed_fired_today
+            time_now = time.time()
+            due_interval = time_now - last_run >= interval * 60
+            if due_fixed or due_interval:
+                if due_fixed:
+                    STATUS.fixed_fired_today.add(hm)
+                last_run = time_now
+                STATUS.next_run_in_sec = interval * 60
+                await run_cycle(f"fixed {hm}" if due_fixed else f"{mode} {interval}min")
+            else:
+                STATUS.next_run_in_sec = int(interval * 60 - (time_now - last_run))
+        except Exception:  # noqa: BLE001 — tick loop is immortal
+            pass
+        await asyncio.sleep(30)
+
+
+async def start() -> None:
+    global _tick_task
+    if not _single_instance():
+        STATUS.running = False
+        STATUS.last_result = "standby: scheduler already runs in another process"
+        return
+    if _tick_task is None or _tick_task.done():
+        _tick_task = asyncio.create_task(_tick_loop())
+
+
+async def stop() -> None:
+    global _tick_task
+    if _tick_task is not None:
+        _tick_task.cancel()
+        try:
+            await _tick_task
+        except asyncio.CancelledError:
+            pass
+        _tick_task = None
+    STATUS.running = False

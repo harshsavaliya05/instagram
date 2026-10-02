@@ -1,0 +1,176 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { api, ApiError } from "./api";
+
+export type Role = "super_admin" | "manager" | "employee";
+
+export type CrmUser = {
+  username: string;
+  role: Role;
+  active: boolean;
+};
+
+export type NewMember = {
+  username: string;
+  password: string;
+  role: Role;
+};
+
+type AuthState = {
+  token: string | null;
+  currentUser: CrmUser | null;
+  users: CrmUser[];
+  loading: boolean;
+  login: (username: string, password: string) => Promise<boolean>;
+  logout: () => void;
+  refreshUsers: () => Promise<void>;
+  addUser: (u: NewMember) => Promise<string | null>;
+  toggleActive: (username: string, active: boolean) => Promise<string | null>;
+  resetPassword: (username: string, password: string) => Promise<string | null>;
+  removeUser: (username: string) => Promise<string | null>;
+};
+
+const AuthContext = createContext<AuthState>({
+  token: null,
+  currentUser: null,
+  users: [],
+  loading: true,
+  login: async () => false,
+  logout: () => {},
+  refreshUsers: async () => {},
+  addUser: async () => "Unavailable",
+  toggleActive: async () => "Unavailable",
+  resetPassword: async () => "Unavailable",
+  removeUser: async () => "Unavailable",
+});
+
+const err = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.");
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem("crm-token"));
+  const [currentUser, setCurrentUser] = useState<CrmUser | null>(null);
+  const [users, setUsers] = useState<CrmUser[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem("crm-token");
+    localStorage.removeItem("crm-user");
+    setToken(null);
+    setCurrentUser(null);
+    setUsers([]);
+  }, []);
+
+  const loadMe = useCallback(async (): Promise<CrmUser | null> => {
+    try {
+      const me = await api<CrmUser>("/auth/me");
+      setCurrentUser(me);
+      return me;
+    } catch {
+      logout();
+      return null;
+    }
+  }, [logout]);
+
+  const refreshUsers = useCallback(async () => {
+    try {
+      const list = await api<CrmUser[]>("/users");
+      setUsers(list);
+    } catch {
+      // Non-super roles cannot list users: show self only.
+      setUsers((prev) => (currentUser ? [currentUser, ...prev.filter((u) => u.username === currentUser.username)].slice(0, 1) : prev));
+    }
+  }, [currentUser]);
+
+  // Restore session on boot.
+  useEffect(() => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    loadMe().then((me) => {
+      if (me?.role === "super_admin") refreshUsers();
+      setLoading(false);
+    });
+  }, [token, loadMe, refreshUsers]);
+
+  const login = async (username: string, password: string) => {
+    try {
+      const out = await api<{ access_token: string; username: string; role: Role }>(
+        "/auth/login",
+        { method: "POST", body: { username: username.trim(), password } }
+      );
+      localStorage.setItem("crm-token", out.access_token);
+      localStorage.setItem("crm-user", out.username);
+      setToken(out.access_token);
+      const me = await loadMe();
+      if (me?.role === "super_admin") await refreshUsers();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const needSuper = currentUser?.role === "super_admin";
+
+  const addUser = async (u: NewMember): Promise<string | null> => {
+    if (!needSuper) return "Not allowed for this role.";
+    const name = u.username.trim().toLowerCase();
+    if (!name || !u.password) return "Username and password are required.";
+    if (u.password.length < 8) return "Password must be at least 8 characters.";
+    try {
+      await api("/users", { method: "POST", body: { username: name, password: u.password, role: u.role } });
+      await refreshUsers();
+      return null;
+    } catch (e) {
+      return err(e);
+    }
+  };
+
+  const toggleActive = async (username: string, active: boolean): Promise<string | null> => {
+    if (!needSuper) return "Not allowed for this role.";
+    try {
+      await api(`/users/${encodeURIComponent(username)}/active`, {
+        method: "PATCH",
+        params: { active: active ? 1 : 0 },
+      });
+      await refreshUsers();
+      return null;
+    } catch (e) {
+      return err(e);
+    }
+  };
+
+  const resetPassword = async (username: string, password: string): Promise<string | null> => {
+    if (!needSuper) return "Not allowed for this role.";
+    if (!password) return "Password is required.";
+    try {
+      await api(`/users/${encodeURIComponent(username)}/password`, {
+        method: "PATCH",
+        body: { password },
+      });
+      return null;
+    } catch (e) {
+      return err(e);
+    }
+  };
+
+  const removeUser = async (username: string): Promise<string | null> => {
+    if (!needSuper) return "Not allowed for this role.";
+    try {
+      await api(`/users/${encodeURIComponent(username)}`, { method: "DELETE" });
+      await refreshUsers();
+      return null;
+    } catch (e) {
+      return err(e);
+    }
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{ token, currentUser, users, loading, login, logout, refreshUsers, addUser, toggleActive, resetPassword, removeUser }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export const useAuth = () => useContext(AuthContext);

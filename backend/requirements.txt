@@ -1,0 +1,12 @@
+fastapi>=0.120
+uvicorn[standard]>=0.34
+sqlalchemy>=2.0.40
+psycopg[binary]>=3.2
+bcrypt>=4.3
+pyjwt>=2.10
+pydantic>=2.12
+pydantic-settings>=2.8
+python-dotenv>=1.0
+playwright>=1.49
+playwright-stealth>=1.0
+pillow>=11.0
