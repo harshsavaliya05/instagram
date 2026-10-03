@@ -163,9 +163,25 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
             st = None  # parked for the code step, not closed
             return {"ok": False, "need_code": True, "message": "Instagram sent a 6-digit SMS code. Enter it here."}
         if data.get("checkpoint_url") or "checkpoint" in str(data):
+            url = data.get("checkpoint_url") or ""
+            if url.startswith("/"):
+                url = "https://www.instagram.com" + url
+            options = await _open_challenge(st, url)
+            st["username"] = username
+            st["challenge"] = True
+            st["expires"] = time.time() + PENDING_TTL
+            _pending[monitor] = st
+            st = None  # parked on the challenge page, not closed
+            if options:
+                return {
+                    "ok": False,
+                    "need_choice": True,
+                    "options": options,
+                    "message": "Instagram wants verification. Pick how to receive the code.",
+                }
             return {
                 "ok": False,
-                "message": "Instagram wants extra verification on this account. Finish one login on your phone first, then retry here.",
+                "message": "Instagram opened a verification page but showed no options. Finish one login on your phone, then retry here.",
             }
         msg = str(data.get("message") or data)[:160]
         return {"ok": False, "message": f"Instagram refused the login ({msg}). Check username/password."}
@@ -174,8 +190,125 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
             await _close_state(st)
 
 
+_OPTIONS_JS = """() => [...document.querySelectorAll('button, [role=button], a')]
+    .map(e => (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60))
+    .filter(t => t.length > 1).slice(0, 8)"""
+
+_CLICK_JS = """(idx) => {
+    const els = [...document.querySelectorAll('button, [role=button], a')]
+        .filter(e => (e.innerText || '').trim().length > 1);
+    if (!els[idx]) return 'no-such-option';
+    els[idx].click();
+    return 'clicked';
+}"""
+
+_CODE_SUBMIT_JS = """(code) => {
+    const inputs = [...document.querySelectorAll('input')];
+    const box = inputs.find(i => (i.name || '').includes('security')
+        || inputs.find(i => i.maxLength === 6)
+        || inputs.find(i => (i.placeholder || '').toLowerCase().includes('code'))
+        || inputs[0];
+    if (!box) return 'no-input';
+    box.focus();
+    document.execCommand('selectAll', false, null);
+    document.execCommand('insertText', false, code);
+    box.dispatchEvent(new Event('input', {bubbles: true}));
+    box.dispatchEvent(new Event('change', {bubbles: true}));
+    const btns = [...document.querySelectorAll('button, [role=button]')];
+    const b = btns.find(e => /verify|submit|continue|confirm|next|ok|send/i.test((e.innerText || '').trim()));
+    if (b) { b.click(); return 'submitted'; }
+    return 'filled-no-button';
+}"""
+
+
+async def _page_options(st: dict) -> list[str]:
+    try:
+        return await st["page"].evaluate(_OPTIONS_JS) or []
+    except Exception:
+        return []
+
+
+async def _open_challenge(st: dict, url: str) -> list[str]:
+    """Land on Instagram's verification page inside the login attempt."""
+    page = st["page"]
+    try:
+        if url:
+            await page.goto(url, wait_until="domcontentloaded")
+        await page.wait_for_timeout(6000)
+        if await _has_session(st):
+            return []
+        if await _code_box_present(st):
+            return ["Enter the code Instagram already sent"]
+        return await _page_options(st)
+    except Exception:
+        return []
+
+
+async def _code_box_present(st: dict) -> bool:
+    try:
+        return await st["page"].evaluate(
+            "() => [...document.querySelectorAll('input')].length > 0"
+            " && /code|security|confirm|verif/i.test(document.body.innerText || '')"
+        )
+    except Exception:
+        return False
+
+
+async def _choose_coro(monitor: str, idx: int) -> dict:
+    st = _pending.get(monitor)
+    if st is None or st.get("expires", 0) < time.time() or not st.get("challenge"):
+        _drop(monitor)
+        return {"ok": False, "message": "Verification window expired. Start the login again."}
+    try:
+        res = await st["page"].evaluate(_CLICK_JS, idx)
+        if res != "clicked":
+            return {"ok": False, "need_choice": True, "options": await _page_options(st),
+                    "message": "That option did not respond. Pick another."}
+        await asyncio.sleep(6)
+        if await _has_session(st):
+            ok = await _save(st, monitor)
+            _drop(monitor)
+            await _close_state(st)
+            return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
+        st["expires"] = time.time() + PENDING_TTL
+        if await _code_box_present(st):
+            return {"ok": False, "need_code": True, "message": "Code sent. Enter it here."}
+        return {"ok": False, "need_choice": True, "options": await _page_options(st),
+                "message": "Pick how to receive the code."}
+    except Exception as exc:
+        _drop(monitor)
+        try:
+            await _close_state(st)
+        except Exception:
+            pass
+        return {"ok": False, "message": f"Verification step failed ({type(exc).__name__}). Start again."}
+
+
+async def _challenge_code_coro(monitor: str, code: str) -> dict:
+    st = _pending.get(monitor)
+    if st is None or st.get("expires", 0) < time.time():
+        _drop(monitor)
+        return {"ok": False, "message": "Code window expired. Start the login again."}
+    try:
+        res = await st["page"].evaluate(_CODE_SUBMIT_JS, code)
+        if res == "no-input":
+            return {"ok": False, "need_choice": True, "options": await _page_options(st),
+                    "message": "No code box on the page yet. Pick an option first."}
+        await asyncio.sleep(8)
+        if await _has_session(st):
+            ok = await _save(st, monitor)
+            _drop(monitor)
+            await _close_state(st)
+            return {"ok": ok, "message": "Session saved." if ok else "Code accepted but session did not stick — retry."}
+        return {"ok": False, "need_code": True, "message": "Code not accepted yet. Check the digits and retry."}
+    except Exception as exc:
+        return {"ok": False, "need_code": True, "message": f"Submit hiccup ({type(exc).__name__}). Retry the code."}
+
+
 async def _finish_coro(monitor: str, code: str) -> dict:
     st = _pending.get(monitor)
+    if st is not None and st.get("challenge"):
+        return await _challenge_code_coro(monitor, code)
     if st is None or st.get("expires", 0) < time.time():
         _drop(monitor)
         return {"ok": False, "message": "Code window expired. Start the login again."}
@@ -193,13 +326,15 @@ async def _finish_coro(monitor: str, code: str) -> dict:
     return {"ok": False, "message": "Code rejected by Instagram. Start the login again for a fresh code."}
 
 
-def login(monitor: str, username: str, password: str, code: str | None = None) -> dict:
+def login(monitor: str, username: str, password: str, code: str | None = None, choice: int | None = None) -> dict:
     """Thread-safe entry point for the API layer. Never logs the password."""
     if not _lock.acquire(blocking=False):
         return {"ok": False, "message": "Another login is in progress. Wait a minute and retry."}
     try:
         _sweep_expired()
         try:
+            if choice is not None:
+                return _submit(_choose_coro(monitor, choice))
             if code:
                 return _submit(_finish_coro(monitor, code.strip()))
             return _submit(_begin_coro(monitor, username, password))

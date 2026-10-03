@@ -95,12 +95,12 @@ def weblogin(
     if not username:
         raise HTTPException(422, "Login username is required.")
     code = (body.code or "").strip() or None
-    result = WL.login(name, username, body.login_pass, code)
+    result = WL.login(name, username, body.login_pass, code, body.choice)
     try:
         del body.login_pass
     except Exception:
         pass
-    if not result.get("ok") and not result.get("need_code"):
+    if not result.get("ok") and not result.get("need_code") and not result.get("need_choice"):
         throttle_hit(key)
     if result.get("ok"):
         from datetime import datetime

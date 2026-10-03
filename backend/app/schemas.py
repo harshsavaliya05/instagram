@@ -83,6 +83,7 @@ class WebLoginIn(BaseModel):
     login_user: str = Field(min_length=1, max_length=128)
     login_pass: str = Field(min_length=1, max_length=256)
     code: str | None = Field(default=None, max_length=16)
+    choice: int | None = Field(default=None, ge=0, le=20)
 
 
 class MonitorOut(BaseModel):

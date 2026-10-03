@@ -30,6 +30,8 @@ export function Dummies() {
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState("");
   const [needCode, setNeedCode] = useState<string | null>(null);
+  const [needChoice, setNeedChoice] = useState<string | null>(null);
+  const [choiceOptions, setChoiceOptions] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [okMsg, setOkMsg] = useState("");
 
@@ -56,7 +58,7 @@ export function Dummies() {
     refresh();
   }, []);
 
-  type WebLoginRes = { ok: boolean; need_code?: boolean; message: string };
+  type WebLoginRes = { ok: boolean; need_code?: boolean; need_choice?: boolean; options?: string[]; message: string };
 
   const closeAll = () => {
     setReplacing(null);
@@ -67,30 +69,40 @@ export function Dummies() {
     setNewUser("");
     setNewPass("");
     setNeedCode(null);
+    setNeedChoice(null);
+    setChoiceOptions([]);
     setCode("");
     setBusy(false);
     setBusyMsg("");
   };
 
-  const doWebLogin = async (monitor: string, user: string, pwd: string, smsCode?: string) => {
+  const doWebLogin = async (monitor: string, user: string, pwd: string, smsCode?: string, choice?: number) => {
     setBusy(true);
-    setBusyMsg(smsCode ? "Verifying code…" : "Logging into Instagram… (~30s)");
+    setBusyMsg(smsCode ? "Verifying code…" : choice !== undefined ? "Sending code…" : "Logging into Instagram… (~30s)");
     setFormError("");
     setOkMsg("");
     try {
       const res = await api<WebLoginRes>(`/sessions/${encodeURIComponent(monitor)}/weblogin`, {
         method: "POST",
-        body: { login_user: user.trim(), login_pass: pwd, code: smsCode || undefined },
+        body: { login_user: user.trim(), login_pass: pwd, code: smsCode || undefined, choice },
       });
       if (res.ok) {
         setOkMsg(res.message || "Session saved.");
         setNeedCode(null);
+        setNeedChoice(null);
+        setChoiceOptions([]);
         setCode("");
         setPass("");
         setNewPass("");
         await refresh();
+      } else if (res.need_choice) {
+        setNeedChoice(monitor);
+        setChoiceOptions(res.options ?? []);
+        setNeedCode(null);
+        setOkMsg(res.message);
       } else if (res.need_code) {
         setNeedCode(monitor);
+        setNeedChoice(null);
         setFormError("");
         setOkMsg(res.message);
       } else {
@@ -102,6 +114,10 @@ export function Dummies() {
       setBusy(false);
       setBusyMsg("");
     }
+  };
+
+  const pickChoice = async (monitor: string, user: string, pwd: string, idx: number) => {
+    await doWebLogin(monitor, user, pwd, undefined, idx);
   };
 
   const save = async () => {
@@ -165,7 +181,7 @@ export function Dummies() {
         </div>
         {isSuper && (
           <button
-            onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setCode(""); setAdding(true); }}
+            onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setAdding(true); }}
             className="flex h-12 items-center gap-1.5 rounded-full bg-[#e60023] px-5 text-[14px] font-bold text-white hover:bg-[#cc001f]"
           >
             <Plus size={15} /> Add session
@@ -260,7 +276,7 @@ export function Dummies() {
             {isSuper && (
               <div className="border-t border-border px-5 py-3">
                 <button
-                  onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setCode(""); setName(""); setPass(""); setReplacing(d.name); }}
+                  onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setName(""); setPass(""); setReplacing(d.name); }}
                   className="flex h-10 items-center gap-1.5 rounded-full border border-border px-4 text-[13px] font-bold text-muted-foreground hover:text-foreground"
                 >
                   <RefreshCw size={13} /> Replace session
@@ -299,6 +315,20 @@ export function Dummies() {
                 placeholder="Login password"
                 className={input}
               />
+              {needChoice && adding && (
+                <div className="space-y-2">
+                  {choiceOptions.map((o, i) => (
+                    <button
+                      key={i}
+                      disabled={busy}
+                      onClick={() => pickChoice(newSession.trim() || "", newUser, newPass || "x", i)}
+                      className="h-11 w-full rounded-2xl border border-border px-4 text-left text-[13px] font-bold hover:bg-muted disabled:opacity-50"
+                    >
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              )}
               {needCode && adding && (
                 <input
                   value={code}
@@ -368,6 +398,20 @@ export function Dummies() {
                 placeholder="New password"
                 className={input}
               />
+              {needChoice === replacing && (
+                <div className="space-y-2">
+                  {choiceOptions.map((o, i) => (
+                    <button
+                      key={i}
+                      disabled={busy}
+                      onClick={() => pickChoice(replacing, name, pass || "x", i)}
+                      className="h-11 w-full rounded-2xl border border-border px-4 text-left text-[13px] font-bold hover:bg-muted disabled:opacity-50"
+                    >
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              )}
               {needCode === replacing && (
                 <input
                   value={code}
