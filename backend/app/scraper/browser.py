@@ -44,9 +44,13 @@ def lock_down(path: Path) -> None:
 
 
 async def new_context(
-    pw: Playwright, monitor_name: str, headless: bool | None = None
+    pw: Playwright, monitor_name: str, headless: bool | None = None, fresh: bool = False
 ) -> tuple[Browser, BrowserContext]:
-    """Launch stealth Chromium + persistent-login context for one monitor."""
+    """Launch stealth Chromium + persistent-login context for one monitor.
+
+    fresh=True skips loading any saved cookies — used for logins so a
+    stale/expired session can never leak into the login attempt.
+    """
     if headless is None:
         headless = HEADLESS
     browser = await pw.chromium.launch(
@@ -55,12 +59,13 @@ async def new_context(
     )
     idx = abs(hash(monitor_name)) % len(VIEWPORTS)
     vp = VIEWPORTS[idx]
+    saved = session_file(monitor_name)
     ctx = await browser.new_context(
         user_agent=USER_AGENT,
         viewport=vp,  # type: ignore[arg-type]
         locale="en-US",
         timezone_id="Asia/Kolkata",
-        storage_state=str(session_file(monitor_name)) if session_file(monitor_name).exists() else None,
+        storage_state=str(saved) if (not fresh and saved.exists()) else None,
     )
     await Stealth().apply_stealth_async(ctx)
     return browser, ctx

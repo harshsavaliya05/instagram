@@ -27,6 +27,11 @@ export function Dummies() {
   const [newSession, setNewSession] = useState("");
   const [newUser, setNewUser] = useState("");
   const [newPass, setNewPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [busyMsg, setBusyMsg] = useState("");
+  const [needCode, setNeedCode] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [okMsg, setOkMsg] = useState("");
 
   const live = items.filter((d) => d.status === "Live").length;
 
@@ -51,41 +56,88 @@ export function Dummies() {
     refresh();
   }, []);
 
-  const save = async () => {
-    if (!replacing || !name.trim() || !pass.trim()) return;
+  type WebLoginRes = { ok: boolean; need_code?: boolean; message: string };
+
+  const closeAll = () => {
+    setReplacing(null);
+    setAdding(false);
+    setName("");
+    setPass("");
+    setNewSession("");
+    setNewUser("");
+    setNewPass("");
+    setNeedCode(null);
+    setCode("");
+    setBusy(false);
+    setBusyMsg("");
+  };
+
+  const doWebLogin = async (monitor: string, user: string, pwd: string, smsCode?: string) => {
+    setBusy(true);
+    setBusyMsg(smsCode ? "Verifying code…" : "Logging into Instagram… (~30s)");
+    setFormError("");
+    setOkMsg("");
     try {
-      await api(`/sessions/${encodeURIComponent(replacing)}/replace`, {
-        method: "PATCH",
-        body: { name: replacing, login_user: name.trim(), login_pass: pass },
+      const res = await api<WebLoginRes>(`/sessions/${encodeURIComponent(monitor)}/weblogin`, {
+        method: "POST",
+        body: { login_user: user.trim(), login_pass: pwd, code: smsCode || undefined },
       });
-      setReplacing(null);
-      setName("");
-      setPass("");
-      setFormError("");
-      await refresh();
+      if (res.ok) {
+        setOkMsg(res.message || "Session saved.");
+        setNeedCode(null);
+        setCode("");
+        setPass("");
+        setNewPass("");
+        await refresh();
+      } else if (res.need_code) {
+        setNeedCode(monitor);
+        setFormError("");
+        setOkMsg(res.message);
+      } else {
+        setFormError(res.message || "Login failed.");
+      }
     } catch (e) {
-      setFormError(e instanceof ApiError ? e.message : "Could not replace session.");
+      setFormError(e instanceof ApiError ? e.message : "Login failed.");
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
     }
+  };
+
+  const save = async () => {
+    if (!replacing || !name.trim() || (!pass.trim() && !needCode)) return;
+    if (needCode === replacing) {
+      if (!code.trim()) return;
+      await doWebLogin(replacing, name, pass || "x", code.trim());
+      return;
+    }
+    await doWebLogin(replacing, name, pass);
   };
 
   const addSession = async () => {
     const label = newSession.trim() || `Monitor ${String(items.length + 1).padStart(2, "0")}`;
-    if (!newUser.trim() || !newPass.trim()) return;
+    if (!newUser.trim() || (!newPass.trim() && !needCode)) return;
     if (items.some((d) => d.name.toLowerCase() === label.toLowerCase())) return;
+    if (needCode === label) {
+      if (!code.trim()) return;
+      await doWebLogin(label, newUser, newPass || "x", code.trim());
+      return;
+    }
     try {
+      setBusy(true);
+      setBusyMsg("Creating session…");
       await api("/sessions", {
         method: "POST",
         body: { name: label, login_user: newUser.trim(), login_pass: newPass },
       });
-      setAdding(false);
-      setNewSession("");
-      setNewUser("");
-      setNewPass("");
-      setFormError("");
       await refresh();
     } catch (e) {
       setFormError(e instanceof ApiError ? e.message : "Could not add session.");
+      setBusy(false);
+      setBusyMsg("");
+      return;
     }
+    await doWebLogin(label, newUser, newPass);
   };
 
   const input =
@@ -113,7 +165,7 @@ export function Dummies() {
         </div>
         {isSuper && (
           <button
-            onClick={() => setAdding(true)}
+            onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setCode(""); setAdding(true); }}
             className="flex h-12 items-center gap-1.5 rounded-full bg-[#e60023] px-5 text-[14px] font-bold text-white hover:bg-[#cc001f]"
           >
             <Plus size={15} /> Add session
@@ -208,7 +260,7 @@ export function Dummies() {
             {isSuper && (
               <div className="border-t border-border px-5 py-3">
                 <button
-                  onClick={() => setReplacing(d.name)}
+                  onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setCode(""); setName(""); setPass(""); setReplacing(d.name); }}
                   className="flex h-10 items-center gap-1.5 rounded-full border border-border px-4 text-[13px] font-bold text-muted-foreground hover:text-foreground"
                 >
                   <RefreshCw size={13} /> Replace session
@@ -224,8 +276,8 @@ export function Dummies() {
           <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">Add new session</h2>
             <p className="mt-1 text-[14px] text-muted-foreground">
-              A new session starts empty and unverified. Login is tested on
-              the first scheduled check.
+              Login happens right here — no terminal needed. The password
+              is used once and never stored.
             </p>
             <div className="mt-4 space-y-3">
               <input
@@ -247,6 +299,25 @@ export function Dummies() {
                 placeholder="Login password"
                 className={input}
               />
+              {needCode && adding && (
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="6-digit SMS code"
+                  inputMode="numeric"
+                  className={input}
+                />
+              )}
+              {busy && busyMsg && (
+                <p className="text-[13px] font-medium text-muted-foreground">
+                  {busyMsg}
+                </p>
+              )}
+              {okMsg && (
+                <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400">
+                  {okMsg}
+                </p>
+              )}
               {formError && (
                 <p className="text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
                   {formError}
@@ -255,17 +326,21 @@ export function Dummies() {
             </div>
             <div className="mt-5 flex gap-2">
               <button
-                onClick={() => setAdding(false)}
-                className="h-12 flex-1 rounded-2xl bg-muted text-[14px] font-bold"
+                onClick={closeAll}
+                disabled={busy}
+                className="h-12 flex-1 rounded-2xl bg-muted text-[14px] font-bold disabled:opacity-50"
               >
-                Cancel
+                {okMsg ? "Done" : "Cancel"}
               </button>
+              {!okMsg && (
               <button
                 onClick={addSession}
-                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
+                disabled={busy}
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f] disabled:opacity-50"
               >
-                <Plus size={14} /> Add
+                <Plus size={14} /> {needCode && adding ? "Verify" : "Add"}
               </button>
+              )}
             </div>
           </div>
         </div>
@@ -276,9 +351,8 @@ export function Dummies() {
           <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">Replace {replacing}</h2>
             <p className="mt-1 text-[14px] text-muted-foreground">
-              Enter the new session credentials. Login is tested on the
-              next scheduled check. Wrong password, OTP challenge, or ban
-              will mark the session accordingly.
+              Enter the new session credentials. Login happens right here —
+              no terminal needed. The password is used once and never stored.
             </p>
             <div className="mt-4 space-y-3">
               <input
@@ -294,6 +368,25 @@ export function Dummies() {
                 placeholder="New password"
                 className={input}
               />
+              {needCode === replacing && (
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="6-digit SMS code"
+                  inputMode="numeric"
+                  className={input}
+                />
+              )}
+              {busy && busyMsg && (
+                <p className="text-[13px] font-medium text-muted-foreground">
+                  {busyMsg}
+                </p>
+              )}
+              {okMsg && (
+                <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400">
+                  {okMsg}
+                </p>
+              )}
               {formError && (
                 <p className="text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
                   {formError}
@@ -302,17 +395,21 @@ export function Dummies() {
             </div>
             <div className="mt-5 flex gap-2">
               <button
-                onClick={() => setReplacing(null)}
-                className="h-12 flex-1 rounded-2xl bg-muted text-[14px] font-bold"
+                onClick={closeAll}
+                disabled={busy}
+                className="h-12 flex-1 rounded-2xl bg-muted text-[14px] font-bold disabled:opacity-50"
               >
-                Cancel
+                {okMsg ? "Done" : "Cancel"}
               </button>
+              {!okMsg && (
               <button
                 onClick={save}
-                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
+                disabled={busy}
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f] disabled:opacity-50"
               >
-                <Plus size={14} /> Save
+                <Plus size={14} /> {needCode === replacing ? "Verify" : "Save"}
               </button>
+              )}
             </div>
           </div>
         </div>

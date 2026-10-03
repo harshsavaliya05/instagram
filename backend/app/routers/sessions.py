@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -68,3 +68,48 @@ def replace_session(
     m.last_check = "never checked"
     db.commit()
     return {"ok": True, "status": "Unverified"}
+
+
+@router.post("/{name}/weblogin")
+def weblogin(
+    name: str,
+    body: schemas.WebLoginIn,
+    request: Request,
+    _: models.User = Depends(staff),
+    db: Session = Depends(get_db),
+):
+    """Log a monitor into Instagram from the website. Password is used
+    once inside the server and never stored. Super-admin only, throttled
+    per IP so it cannot be used for password guessing."""
+    from ..scraper import checker, weblogin as WL
+    from ..security import throttle_hit, throttle_ok
+
+    m = db.query(models.Monitor).filter_by(name=name).first()
+    if m is None:
+        raise HTTPException(404, "Session not found.")
+    ip = request.client.host if request.client else "unknown"
+    key = f"weblogin:{ip}"
+    if not throttle_ok(key):
+        raise HTTPException(429, "Too many login attempts. Wait 10 minutes.")
+    username = body.login_user.strip()
+    if not username:
+        raise HTTPException(422, "Login username is required.")
+    code = (body.code or "").strip() or None
+    result = WL.login(name, username, body.login_pass, code)
+    try:
+        del body.login_pass
+    except Exception:
+        pass
+    if not result.get("ok") and not result.get("need_code"):
+        throttle_hit(key)
+    if result.get("ok"):
+        from datetime import datetime
+
+        from ..scraper.scheduler import IST
+
+        m.login_user = username
+        m.status = "Unverified"  # next scheduled check verifies -> Live
+        m.last_check = datetime.now(IST).strftime("%d %b %H:%M")
+        checker._backoff_until.pop(name, None)  # fresh session, no old penalty
+        db.commit()
+    return result
