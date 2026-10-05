@@ -49,6 +49,17 @@ type TargetRow = {
   last_activity: string;
 };
 
+function mediaSrc(url?: string | null): string {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  if (url.startsWith("/media/")) {
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+    return `${base}${url}`;
+  }
+  const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+  return `${base}/media/${url}`;
+}
+
 const toTarget = (r: TargetRow): Target => ({
   username: r.username,
   status: (r.status as Target["status"]) ?? "active",
@@ -89,6 +100,7 @@ export function Watchlist() {
   const [editError, setEditError] = useState("");
   const [checked, setChecked] = useState(0);
   const [profile, setProfile] = useState<Target | null>(null);
+  const [avatarError, setAvatarError] = useState<Record<string, boolean>>({});
   const gridRef = useRef<AgGridReact<Target>>(null);
 
   const rows = useMemo(
@@ -98,15 +110,30 @@ export function Watchlist() {
 
   const cols = useMemo<ColDef<Target>[]>(
     () => [
-      { field: "username", headerName: "Username", sortable: true, filter: true, minWidth: 200,
+      { field: "username", headerName: "Username", sortable: true, filter: true, minWidth: 220,
         cellRenderer: (p: ICellRendererParams<Target>) => (
-          <button
-            onClick={() => setProfile(p.data ?? null)}
-            title="View profile"
-            className="font-bold text-[#2b48d4] hover:text-[#e60023] dark:text-[#8ea2ff] dark:hover:text-[#ff4d6d]"
-          >
-            {p.value}
-          </button>
+          <div className="flex items-center gap-2.5">
+            {p.data?.avatar ? (
+              <img
+                src={mediaSrc(p.data.avatar)}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+                className="h-6 w-6 shrink-0 rounded-full border border-border object-cover"
+              />
+            ) : (
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-foreground">
+                {p.value?.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <button
+              onClick={() => setProfile(p.data ?? null)}
+              title="View profile"
+              className="font-bold text-[#2b48d4] hover:text-[#e60023] dark:text-[#8ea2ff] dark:hover:text-[#ff4d6d]"
+            >
+              {p.value}
+            </button>
+          </div>
         ) },
       { field: "status", headerName: "Status", sortable: true, filter: true, cellRenderer: StatusBadge, width: 130 },
       { field: "posts", headerName: "Posts", sortable: true, filter: true, width: 100 },
@@ -296,10 +323,14 @@ export function Watchlist() {
             </div>
 
             <div className="mt-4 flex items-center gap-4">
-              {profile.avatar ? (
+              {profile.avatar && !avatarError[profile.username] ? (
                 <img
-                  src={profile.avatar}
+                  src={mediaSrc(profile.avatar)}
                   alt={`${profile.username} profile photo`}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setAvatarError((prev) => ({ ...prev, [profile.username]: true }))
+                  }
                   className="h-20 w-20 shrink-0 rounded-full border border-border object-cover"
                 />
               ) : (
@@ -322,9 +353,11 @@ export function Watchlist() {
               </div>
             </div>
             <p className="mt-3 text-[14px] text-muted-foreground">{profile.bio}</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">
-              Real profile photo loads here once the scraper saves media.
-            </p>
+            {!profile.avatar && (
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                Real profile photo loads here once the scraper saves media.
+              </p>
+            )}
 
             <div className="mt-5 grid grid-cols-3 gap-2 text-center">
               {[

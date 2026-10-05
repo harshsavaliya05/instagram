@@ -6,23 +6,47 @@ from ..db import get_db
 from ..deps import current_user, require_roles
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
-# Only the super admin can change scraping rhythm.
-staff = require_roles("super_admin")
+staff = require_roles("super_admin", "manager")
 
 
 @router.get("/status")
-def schedule_status(_: models.User = Depends(current_user)):
+def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(current_user)):
     from ..scraper.scheduler import STATUS
-
+    row = db.query(models.Setting).filter_by(key="scraping_paused").first()
+    is_paused = row.value.lower() == "true" if row else False
     return {
-        "running": STATUS.running,
+        "running": STATUS.running and not is_paused,
+        "paused": is_paused,
         "cycle_active": STATUS.cycle_active,
         "mode": STATUS.mode,
         "interval_min": STATUS.interval_min,
-        "next_run_in_sec": STATUS.next_run_in_sec,
+        "next_run_in_sec": 0 if is_paused else STATUS.next_run_in_sec,
         "last_cycle": STATUS.last_cycle,
-        "last_result": STATUS.last_result,
+        "last_result": "Scraping paused by admin" if is_paused else STATUS.last_result,
     }
+
+
+@router.post("/toggle")
+def toggle_scraping(
+    _: models.User = Depends(staff),
+    db: Session = Depends(get_db),
+):
+    from ..scraper.scheduler import STATUS
+    row = db.query(models.Setting).filter_by(key="scraping_paused").first()
+    is_paused = row.value.lower() == "true" if row else False
+    new_paused = not is_paused
+    if row:
+        row.value = "true" if new_paused else "false"
+    else:
+        db.add(models.Setting(key="scraping_paused", value="true" if new_paused else "false"))
+    db.commit()
+
+    STATUS.paused = new_paused
+    STATUS.running = not new_paused
+    msg = "Scraping stopped by admin." if new_paused else "Scraping resumed by admin."
+    db.add(models.AppLog(tone="warn" if new_paused else "ok", message=msg))
+    db.commit()
+    return {"ok": True, "paused": new_paused, "running": not new_paused}
 
 
 @router.put("")

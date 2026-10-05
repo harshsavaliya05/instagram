@@ -105,6 +105,12 @@ def _db_snapshot() -> tuple[list[dict], list[str]]:
 
     db = SessionLocal()
     try:
+        from ..routers.targets import auto_assign_monitor
+        all_targets = db.query(Target).all()
+        for t in all_targets:
+            if not db.query(MonitorTarget).filter_by(target_id=t.id).first():
+                auto_assign_monitor(db, t.id)
+
         rows = (
             db.query(Monitor.name, Monitor.status, Target.username)
             .join(MonitorTarget, MonitorTarget.monitor_id == Monitor.id)
@@ -172,25 +178,44 @@ async def run_cycle(reason: str) -> str:
         mapping = S.build_mapping(live)
         mode, interval = S.current_mode(sched)
 
-        async def one(mname: str, tlist: list[str]) -> int:
+        async def one(mname: str, tlist: list[str]) -> tuple[int, str]:
             await asyncio.sleep(random.uniform(0, 45))  # stagger starts
             if checker.backoff_active(mname):
-                return 0
+                return 0, "backoff"
             res = await S.run_monitor_cycle(mname, tlist, sched, interval, check_fn=checker.check_one)
             # Count real checks only: skip gap lines + skipped/backoff lines.
-            return sum(
+            n = sum(
                 1 for r in res
                 if ": " in r and not r.startswith("gap ")
                 and "skipped" not in r and "backoff" not in r
             )
+            if n:
+                return n, ""
+            # Nothing counted: report WHY so the admin isn't left blind.
+            if any("session expired" in r for r in res):
+                return 0, "session expired"
+            if any("backoff" in r for r in res):
+                return 0, "rate-limited"
+            if any("skipped" in r for r in res):
+                return 0, "skipped (no login?)"
+            return 0, "no targets"
 
-        counts = await asyncio.gather(*(one(n, t) for n, t in mapping.items()))
-        total = sum(counts)
+        results = await asyncio.gather(*(one(n, t) for n, t in mapping.items()))
+        total = sum(c for c, _ in results)
         stamp = datetime.now(IST).strftime("%d %b %H:%M")
         STATUS.last_cycle = stamp
+        checked_names = [n for (n, _), (c, _) in zip(mapping.items(), results) if c > 0]
+        reasons = sorted({r for _, r in results if r})
         STATUS.last_result = f"{reason}: {len(mapping)} sessions, {total} targets"
-        await asyncio.to_thread(_db_touch_monitors, list(mapping.keys()), stamp)
-        await asyncio.to_thread(_db_log, "ok", f"Cycle finished · {len(mapping)} sessions · {total} targets ({reason})")
+        msg = f"Cycle finished · {len(mapping)} sessions · {total} targets ({reason})"
+        if total == 0 and reasons:
+            suffix = f"{', '.join(reasons)} — will retry next cycle"
+            STATUS.last_result += f" ({suffix})"
+            msg += f" · {suffix}"
+        # Touch only monitors that actually checked something: otherwise the
+        # Sessions page shows a fresh "Checked" time for zero work.
+        await asyncio.to_thread(_db_touch_monitors, checked_names, stamp)
+        await asyncio.to_thread(_db_log, "ok" if total else "warn", msg)
         await asyncio.to_thread(_db_prune)
         return STATUS.last_result
     except Exception as exc:  # noqa: BLE001 — worker must never die
@@ -211,6 +236,24 @@ async def _tick_loop() -> None:
                 today = day_key
                 STATUS.fixed_fired_today.clear()
             settings = await asyncio.to_thread(_db_settings)
+            is_paused = settings.get("scraping_paused", "false").lower() == "true"
+            STATUS.paused = is_paused
+            if is_paused:
+                STATUS.running = False
+                STATUS.last_result = "Scraping paused by admin"
+                # Paused or not, the rhythm readout must mirror the DB —
+                # otherwise the dashboard keeps showing boot defaults (30 min).
+                try:
+                    paused_sched = S.load_schedule(settings)
+                    paused_mode, paused_interval = S.current_mode(paused_sched, now)
+                    STATUS.mode = paused_mode
+                    STATUS.interval_min = paused_interval
+                except Exception:
+                    pass
+                STATUS.next_run_in_sec = 0
+                await asyncio.sleep(10)
+                continue
+
             sched = S.load_schedule(settings)
             mode, interval = S.current_mode(sched, now)
             STATUS.running = True

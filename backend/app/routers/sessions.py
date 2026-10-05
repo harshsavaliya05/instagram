@@ -22,14 +22,29 @@ def targets_of(db: Session, monitor_id: int) -> list[str]:
 
 @router.get("", response_model=list[schemas.MonitorOut])
 def list_sessions(_: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    from ..scraper.browser import has_valid_session
+
     rows = db.query(models.Monitor).order_by(models.Monitor.name).all()
-    return [
-        schemas.MonitorOut(
+    paused_row = db.query(models.Setting).filter_by(key="scraping_paused").first()
+    paused = paused_row is not None and (paused_row.value or "").lower() == "true"
+    out = []
+    for m in rows:
+        # Never claim Live/Expiring without a local session to back it:
+        # no session file (or no sessionid cookie) definitely means the
+        # monitor is NOT logged in, whatever the stored status says.
+        status = m.status
+        if status in ("Live", "Expiring") and not has_valid_session(m.name):
+            status = "Unverified"
+        # Paused scheduler means nothing is being watched right now, even
+        # with a healthy login. Display-only: the stored status is untouched
+        # so resume restores Live automatically.
+        if paused and status in ("Live", "Expiring"):
+            status = "Paused"
+        out.append(schemas.MonitorOut(
             id=m.id, name=m.name, login_user=m.login_user,
-            status=m.status, last_check=m.last_check, targets=targets_of(db, m.id),
-        )
-        for m in rows
-    ]
+            status=status, last_check=m.last_check, targets=targets_of(db, m.id),
+        ))
+    return out
 
 
 @router.post("", response_model=schemas.MonitorOut, status_code=201)
@@ -111,5 +126,50 @@ def weblogin(
         m.status = "Unverified"  # next scheduled check verifies -> Live
         m.last_check = datetime.now(IST).strftime("%d %b %H:%M")
         checker._backoff_until.pop(name, None)  # fresh session, no old penalty
+        db.commit()
+    return result
+
+
+@router.get("/{name}/weblogin-shot")
+def weblogin_shot(
+    name: str,
+    _: models.User = Depends(staff),
+    db: Session = Depends(get_db),
+):
+    """Fresh screenshot of the in-progress login browser (live view).
+
+    Only exists while a challenge/code step is parked server-side; otherwise
+    {"shot": None}. Super-admin only, like the login itself.
+    """
+    from ..scraper import weblogin as WL
+
+    m = db.query(models.Monitor).filter_by(name=name).first()
+    if m is None:
+        raise HTTPException(404, "Session not found.")
+    return WL.live_shot(name)
+
+
+@router.post("/{name}/weblogin-grab")
+def weblogin_grab(
+    name: str,
+    _: models.User = Depends(staff),
+    db: Session = Depends(get_db),
+):
+    """Pick up the parked browser's session if the admin already finished
+    the login in the visible window. Never starts a new login attempt."""
+    from datetime import datetime
+
+    from ..scraper import checker
+    from ..scraper import weblogin as WL
+    from ..scraper.scheduler import IST
+
+    m = db.query(models.Monitor).filter_by(name=name).first()
+    if m is None:
+        raise HTTPException(404, "Session not found.")
+    result = WL.grab_session(name)
+    if result.get("ok"):
+        m.status = "Unverified"  # next scheduled check verifies -> Live
+        m.last_check = datetime.now(IST).strftime("%d %b %H:%M")
+        checker._backoff_until.pop(name, None)
         db.commit()
     return result

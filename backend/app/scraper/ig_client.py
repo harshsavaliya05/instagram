@@ -28,10 +28,12 @@ FEED_PAGES = 5
 FEED_COUNT = 18
 FOLLOW_PAGES_MAX = 60  # ~3000 follows cap: bounded loop, never infinite
 FOLLOW_COUNT = 50
-# Following pages are scrolled like a human: 10-12 sec pause per page.
-# Slow on purpose — this endpoint is the most ban-sensitive of all.
-FOLLOW_GAP_MIN = 10.0
-FOLLOW_GAP_MAX = 12.0
+# Following pages are scrolled to the very end like a human: open the list,
+# scroll, ~2s gap, scroll again, until no more loads. Admin-ordered cadence:
+# completeness of the list matters more than gap length (partial lists are
+# discarded by validation anyway, never alerted on).
+FOLLOW_GAP_MIN = 2.0
+FOLLOW_GAP_MAX = 3.0
 
 
 class IgError(Exception):
@@ -215,12 +217,29 @@ def _parse_feed_item(it: dict) -> MediaFresh | None:
         return None
 
 
-async def fetch_feed(ctx: BrowserContext, user_pk: str, pages: int | None = None) -> list[MediaFresh]:
+FEED_PAGES = 5
+FEED_ANCHOR_PAGES = 15  # anchor mode cap: fetch until a known post reappears
+
+
+async def fetch_feed(
+    ctx: BrowserContext,
+    user_pk: str,
+    pages: int | None = None,
+    until_pks: set[str] | None = None,
+) -> list[MediaFresh]:
+    """Newest-first grid fetch. With until_pks (our tracked post IDs), pages
+    keep coming until a known post reappears — so a delete+new pair can never
+    hide new posts in an unfetched gap. Capped at FEED_ANCHOR_PAGES so a
+    huge unfollowed backlog cannot scroll forever. Without until_pks the old
+    fixed-pages behaviour is kept."""
     if not user_pk.isdigit():
         raise IgError("bad user id")
     out: list[MediaFresh] = []
     max_id: str | None = None
-    for _ in range(pages or FEED_PAGES):
+    cap = pages or FEED_PAGES
+    if until_pks:
+        cap = min(cap, FEED_ANCHOR_PAGES) if pages else FEED_ANCHOR_PAGES
+    for _ in range(cap):
         params: dict[str, str] = {"count": str(FEED_COUNT)}
         if max_id:
             params["max_id"] = max_id
@@ -228,10 +247,15 @@ async def fetch_feed(ctx: BrowserContext, user_pk: str, pages: int | None = None
         items = (data or {}).get("items", []) if isinstance(data, dict) else []
         if not items:
             break
+        anchored = False
         for it in items:
             m = _parse_feed_item(it) if isinstance(it, dict) else None
             if m:
                 out.append(m)
+                if until_pks and m.pk in until_pks:
+                    anchored = True
+        if anchored:
+            break
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break
@@ -284,7 +308,10 @@ async def fetch_following(ctx: BrowserContext, user_pk: str) -> list[FollowFresh
             pk = str(u.get("pk") or "")
             uname = str(u.get("username") or "").lower()
             if valid_pk(pk) and valid_handle(uname):
-                out.append(FollowFresh(pk=pk, username=uname))
+                out.append(FollowFresh(
+                    pk=pk, username=uname,
+                    pic_url=str(u.get("profile_pic_url") or "")[:1000],
+                ))
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break

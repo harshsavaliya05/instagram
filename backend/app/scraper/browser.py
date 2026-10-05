@@ -14,6 +14,35 @@ HEADLESS = os.environ.get("SCRAPER_HEADLESS", "1") != "0"
 SESSIONS_DIR = Path(__file__).resolve().parent.parent.parent / ".sessions"
 SESSIONS_DIR.mkdir(exist_ok=True)
 
+
+def has_valid_session(monitor_name: str) -> bool:
+    """Local-only login proof: a session file holding a sessionid cookie.
+
+    No network involved. Missing/empty file definitely means NOT logged in;
+    a present cookie may still be dead server-side (that is proven by the
+    next real check, which flips status to OTP needed).
+    """
+    import json
+
+    try:
+        data = json.loads(session_file(monitor_name).read_text())
+    except Exception:
+        return False
+    try:
+        return any(
+            c.get("name") == "sessionid" and c.get("value")
+            for c in data.get("cookies", [])
+        )
+    except Exception:
+        return False
+
+# Persistent per-monitor login profiles (device IDs, cache, localStorage).
+# A fresh empty profile on every attempt screams "bot" to risk engines;
+# a warm profile that only gets its COOKIES cleared looks like a real user
+# returning to log in. Used by the website login only, never the pool.
+LOGIN_PROFILE_DIR = Path(__file__).resolve().parent.parent.parent / ".login-profiles"
+LOGIN_PROFILE_DIR.mkdir(exist_ok=True)
+
 # Real-looking desktop fingerprint. Rotated per monitor so all 10
 # sessions don't look identical.
 VIEWPORTS = [
@@ -69,3 +98,37 @@ async def new_context(
     )
     await Stealth().apply_stealth_async(ctx)
     return browser, ctx
+
+
+async def new_login_context(pw: Playwright, monitor_name: str):
+    """Headful Chromium under Xvfb for website logins (highest trust).
+
+    Headless-shell + empty profile is the most fingerprinted combo there is;
+    a real windowed browser with a warm per-monitor profile is what a human
+    login looks like. Cookies are cleared so auth always starts clean, but
+    device IDs / cache persist and build trust across attempts.
+    Returns (pw, browser_or_None, ctx). Raises on failure (caller falls back
+    to headless).
+    """
+    import os
+
+    os.environ.setdefault("DISPLAY", ":99")  # Xvfb, started alongside backend
+    safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in monitor_name.strip())
+    profile = LOGIN_PROFILE_DIR / safe
+    profile.mkdir(exist_ok=True)
+    idx = abs(hash(monitor_name)) % len(VIEWPORTS)
+    ctx = await pw.chromium.launch_persistent_context(
+        user_data_dir=str(profile),
+        headless=False,
+        args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+        user_agent=USER_AGENT,
+        viewport=VIEWPORTS[idx],  # type: ignore[arg-type]
+        locale="en-US",
+        timezone_id="Asia/Kolkata",
+    )
+    await Stealth().apply_stealth_async(ctx)
+    try:
+        await ctx.clear_cookies()
+    except Exception:
+        pass
+    return pw, None, ctx

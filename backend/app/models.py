@@ -119,6 +119,7 @@ class FollowingLink(Base):
     target_id: Mapped[int] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"), index=True)
     followed_pk: Mapped[str] = mapped_column(String(64), index=True)
     followed_username: Mapped[str] = mapped_column(String(128), default="")
+    pic_url: Mapped[str] = mapped_column(String(1000), default="")  # last-known DP: shown on unfollow events
     first_seen: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     removed: Mapped[bool] = mapped_column(Boolean, default=False)

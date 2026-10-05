@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, Clock, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Play, ShieldCheck, Square } from "lucide-react";
 import { api, ApiError } from "../api";
 import { cn } from "../lib/utils";
 
@@ -22,6 +22,39 @@ export function Settings() {
   const [showAll, setShowAll] = useState(false);
   const [logsAll, setLogsAll] = useState<LogRow[]>([]);
   const [logsError, setLogsError] = useState("");
+  const [isPaused, setIsPaused] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
+  const refreshStatus = () => {
+    api<{ running: boolean; paused: boolean }>("/schedule/status")
+      .then((s) => setIsPaused(Boolean(s.paused)))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshStatus();
+    const t = setInterval(refreshStatus, 8000);
+    return () => clearInterval(t);
+  }, []);
+
+  const toggleScraping = async () => {
+    setToggling(true);
+    setSaveError("");
+    try {
+      const res = await api<{ ok: boolean; paused: boolean }>("/schedule/toggle", {
+        method: "POST",
+      });
+      setIsPaused(Boolean(res.paused));
+      const tone = logFilter === "All" ? "All" : logFilter === "Runs" ? "ok" : "warn";
+      api<LogRow[]>("/logs", { params: { tone, limit: showAll ? 200 : RECENT_COUNT } })
+        .then(setLogsAll)
+        .catch(() => {});
+    } catch (e) {
+      setSaveError(e instanceof ApiError ? e.message : "Could not toggle scraping.");
+    } finally {
+      setToggling(false);
+    }
+  };
 
   useEffect(() => {
     api<Record<string, string>>("/settings")
@@ -93,15 +126,65 @@ export function Settings() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
       <div className="rounded-2xl border border-border bg-card xl:col-span-3">
-        <div className="flex items-center gap-3 border-b border-border px-5 py-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-muted text-foreground">
-            <Clock size={17} strokeWidth={2.2} />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-muted text-foreground">
+              <Clock size={17} strokeWidth={2.2} />
+            </div>
+            <div>
+              <h2 className="text-[15px] font-bold tracking-tight">Check schedule</h2>
+              <p className="text-[12px] text-muted-foreground">
+                Super admin and managers only
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-[15px] font-bold tracking-tight">Check schedule</h2>
-            <p className="text-[12px] text-muted-foreground">
-              Super admin and managers only
-            </p>
+
+          <div className="flex items-center gap-2.5">
+            <div
+              className={cn(
+                "flex items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-all",
+                isPaused
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              )}
+            >
+              <span className="relative flex h-2 w-2">
+                {!isPaused && (
+                  <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+                )}
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    isPaused ? "bg-amber-500" : "bg-emerald-500"
+                  )}
+                />
+              </span>
+              <span>{isPaused ? "Scraping Stopped" : "Scraping Active"}</span>
+            </div>
+
+            <button
+              onClick={toggleScraping}
+              disabled={toggling}
+              title={isPaused ? "Start automated background scraping" : "Stop automated background scraping"}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold text-white transition-all shadow-sm active:scale-95 disabled:opacity-50",
+                isPaused
+                  ? "bg-emerald-600 hover:bg-emerald-500"
+                  : "bg-[#e60023] hover:bg-[#cc001f]"
+              )}
+            >
+              {isPaused ? (
+                <>
+                  <Play size={13} fill="currentColor" />
+                  <span>Start scraping</span>
+                </>
+              ) : (
+                <>
+                  <Square size={12} fill="currentColor" />
+                  <span>Stop scraping</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
         <div className="space-y-4 p-5">
@@ -188,20 +271,30 @@ export function Settings() {
             </div>
             <div className="flex items-center gap-2 border-t border-border px-5 py-4">
               <span className="relative flex h-2 w-2">
-                <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                {!isPaused && (
+                  <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+                )}
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    isPaused ? "bg-amber-500" : "bg-emerald-500"
+                  )}
+                />
               </span>
               <p className="text-[13px] text-muted-foreground">
-                {(() => {
-                  const now = new Date();
-                  const cur = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-                  const isDay = dayStart <= nightStart
-                    ? cur >= dayStart && cur < nightStart
-                    : cur >= dayStart || cur < nightStart;
-                  return isDay
-                    ? `Day checks running now (${dayStart}–${nightStart})`
-                    : `Night checks running now (${nightStart}–${dayStart})`;
-                })()}
+                {isPaused
+                  ? "Scraping is currently paused by admin (background checks will not run)"
+                  : (() => {
+                      const now = new Date();
+                      const cur = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+                      const isDay =
+                        dayStart <= nightStart
+                          ? cur >= dayStart && cur < nightStart
+                          : cur >= dayStart || cur < nightStart;
+                      return isDay
+                        ? `Day checks running now (${dayStart}–${nightStart})`
+                        : `Night checks running now (${nightStart}–${dayStart})`;
+                    })()}
               </p>
             </div>
           </div>

@@ -26,6 +26,49 @@ def to_out(t: models.Target, monitor: str = "") -> schemas.TargetOut:
     )
 
 
+def auto_assign_monitor(db: Session, target_id: int) -> str:
+    existing = db.query(models.MonitorTarget).filter_by(target_id=target_id).first()
+    if existing:
+        m = db.query(models.Monitor).filter_by(id=existing.monitor_id).first()
+        return m.name if m else ""
+
+    monitors = (
+        db.query(models.Monitor)
+        .filter(models.Monitor.status.in_(["Live", "Unverified", "Expiring"]))
+        .order_by(models.Monitor.name)
+        .all()
+    )
+    if not monitors:
+        monitors = db.query(models.Monitor).order_by(models.Monitor.name).all()
+    if not monitors:
+        return ""
+
+    counts: list[tuple[int, models.Monitor]] = []
+    for m in monitors:
+        c = db.query(models.MonitorTarget).filter_by(monitor_id=m.id).count()
+        counts.append((c, m))
+
+    counts.sort(key=lambda x: (x[0], x[1].name))
+
+    chosen: models.Monitor | None = None
+    for c, m in counts:
+        if c < 5:
+            chosen = m
+            break
+    if not chosen and counts:
+        chosen = counts[0][1]
+
+    if chosen:
+        link = models.MonitorTarget(monitor_id=chosen.id, target_id=target_id)
+        db.add(link)
+        t = db.query(models.Target).filter_by(id=target_id).first()
+        if t:
+            t.monitor = chosen.name
+        db.commit()
+        return chosen.name
+    return ""
+
+
 @router.get("", response_model=list[schemas.TargetOut])
 def list_targets(_: models.User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.query(models.Target).order_by(models.Target.username).all()
@@ -40,6 +83,8 @@ def list_targets(_: models.User = Depends(current_user), db: Session = Depends(g
         if link:
             m = db.query(models.Monitor).filter_by(id=link.monitor_id).first()
             mon = m.name if m else ""
+        else:
+            mon = auto_assign_monitor(db, t.id)
         out.append(to_out(t, mon or t.monitor))
     return out
 
@@ -50,13 +95,15 @@ def add_target(
     _: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
-    if db.query(models.Target).filter_by(username=body.username).first():
+    clean = body.username.strip().lower()
+    if db.query(models.Target).filter_by(username=clean).first():
         raise HTTPException(409, "This username is already monitored.")
-    t = models.Target(username=body.username, last_activity="First check scheduled")
+    t = models.Target(username=clean, last_activity="First check scheduled")
     db.add(t)
     db.commit()
     db.refresh(t)
-    return to_out(t)
+    mon = auto_assign_monitor(db, t.id)
+    return to_out(t, mon)
 
 
 @router.patch("/{username}", response_model=schemas.TargetOut)

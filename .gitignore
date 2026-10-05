@@ -1,0 +1,9 @@
+# secrets + local runtime data (never commit)
+backend/.env
+backend/.sessions/
+backend/.login-profiles/
+backend/media/
+backend/.venv/
+*.log
+frontend/node_modules/
+frontend/dist/

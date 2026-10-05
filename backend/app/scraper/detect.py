@@ -84,6 +84,7 @@ class MediaFresh:
 class FollowFresh:
     pk: str
     username: str
+    pic_url: str = ""
 
 
 @dataclass
@@ -98,6 +99,24 @@ class Event:
     new: str = ""
     media_pk: str = ""
     code: str = ""
+    pic_url: str = ""
+
+
+def extract_photo_id(url: str) -> str:
+    """Extract unique asset identifier from Instagram CDN photo URL.
+    Ignores CDN domain (famd1, fjga, etc.) and auth/cache query params.
+    """
+    if not url:
+        return ""
+    clean = url.split("?")[0].split("#")[0].rstrip("/")
+    filename = clean.split("/")[-1]
+    m = re.search(r"(\d+_\d+_\d+)", filename)
+    if m:
+        return m.group(1)
+    m2 = re.search(r"(\d+_\d+)", filename)
+    if m2:
+        return m2.group(1)
+    return filename
 
 
 def profile_events(prev: dict | None, fresh: ProfileFresh, had_status: str) -> list[Event]:
@@ -105,19 +124,16 @@ def profile_events(prev: dict | None, fresh: ProfileFresh, had_status: str) -> l
     if prev is None:
         return []  # baseline
     out: list[Event] = []
-    if (prev.get("bio") or "") != (fresh.bio or ""):
+    # Bio change tracking is disabled per user request
+    prev_id = extract_photo_id(prev.get("pic_url") or "")
+    fresh_id = extract_photo_id(fresh.pic_url or "")
+    if prev_id and fresh_id and prev_id != fresh_id:
         out.append(Event(
-            type="Profile change",
-            detail="Bio changed · previous bio saved for comparison",
-            caption="Bio text changed. Previous bio saved for comparison.",
-            old=(prev.get("bio") or "")[:1000],
-            new=(fresh.bio or "")[:1000],
-        ))
-    if (prev.get("pic_url") or "") != (fresh.pic_url or "") and fresh.pic_url:
-        out.append(Event(
-            type="Profile change",
+            type="Profile update",
             detail="Profile photo changed",
             caption="New profile photo detected. Old photo saved for comparison.",
+            old=(prev.get("pic_url") or "")[:1000],
+            new=fresh.pic_url[:1000],
         ))
     return out
 
@@ -129,13 +145,13 @@ def status_events(old_status: str, fresh: ProfileFresh) -> list[Event]:
         out.append(Event(
             type="Username watch",
             detail="Account turned private",
-            caption="Profile record. No media attached to this event.",
+            caption="Last known profile photo shown.",
         ))
     elif not fresh.is_private and old_status == "private":
         out.append(Event(
             type="Username watch",
             detail="Account turned public again",
-            caption="Profile record. No media attached to this event.",
+            caption="Last known profile photo shown.",
         ))
     return out
 
@@ -202,26 +218,39 @@ def confirm_deletions(prev: dict[str, dict], missing: list[str]) -> list[dict]:
 
 
 def following_events(
-    prev: dict[str, str],
+    prev_usernames: dict[str, str],
     fresh: list[FollowFresh],
     had_baseline: bool,
 ) -> list[Event]:
+    """Diff by HANDLE, not by numeric pk.
+
+    The API returns numeric pks, the page fallback only usernames. Keying by
+    pk made the two paths fight: the same person looked new to one path and
+    gone to the other, inventing mass unfollows. The handle is stable across
+    both, so it is the only identity used here.
+    prev_usernames: lower-handle -> display handle.
+    """
     if not had_baseline:
         return []  # first list is baseline
-    fresh_map = {f.pk: f.username for f in fresh if valid_pk(f.pk)}
+    fresh_by_user: dict[str, FollowFresh] = {}
+    for f in fresh:
+        if valid_pk(f.pk) and valid_handle(f.username):
+            fresh_by_user.setdefault(f.username.lower(), f)
+    prev_set = set(prev_usernames.keys())
     out: list[Event] = []
-    for pk, uname in fresh_map.items():
-        if pk not in prev and valid_handle(uname):
+    for uname, f in fresh_by_user.items():
+        if uname not in prev_set:
             out.append(Event(
-                type="Following change", person=uname,
-                detail=f"Followed · {uname}",
-                caption=f"Started following {uname}. Rare move, flagged as important.",
+                type="Following change", person=f.username,
+                detail=f"Followed · {f.username}",
+                caption=f"Started following {f.username}. Rare move, flagged as important.",
+                pic_url=(f.pic_url or "")[:1000],
             ))
-    for pk, uname in prev.items():
-        if pk not in fresh_map and valid_handle(uname):
+    for uname, disp in prev_usernames.items():
+        if uname not in fresh_by_user and valid_handle(disp):
             out.append(Event(
-                type="Following change", person=uname,
-                detail=f"Unfollowed · {uname}",
-                caption=f"Removed {uname} from following list.",
+                type="Following change", person=disp,
+                detail=f"Unfollowed · {disp}",
+                caption=f"Removed {disp} from following list.",
             ))
     return out

@@ -52,6 +52,7 @@ class Schedule:
 @dataclass
 class SchedulerStatus:
     running: bool = False
+    paused: bool = False
     cycle_active: bool = False
     mode: str = "day"
     interval_min: int = 30

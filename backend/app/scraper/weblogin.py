@@ -17,7 +17,8 @@ import time
 
 APP_ID = "936619743392459"  # Instagram web client id (public, in page source)
 LOGIN_URL = "https://www.instagram.com/accounts/login/ajax/"
-PENDING_TTL = 300  # parked 2FA browser lives at most 5 minutes
+PENDING_TTL = 1800  # parked login browser lives up to 30 minutes: a human
+# solving captcha / fetching an SMS code is slower than any bot timer
 
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
@@ -87,14 +88,20 @@ async def _close_state(st: dict) -> None:
 async def _open_fresh(monitor: str) -> dict:
     from playwright.async_api import async_playwright
 
-    from .browser import USER_AGENT, new_context
+    from .browser import USER_AGENT, new_context, new_login_context
 
     pw = await async_playwright().start()
-    browser, ctx = await new_context(pw, monitor, fresh=True)
+    try:
+        # Headful + warm profile: what a human login looks like. Falls back
+        # to the old headless path if Xvfb/full-chrome is unavailable.
+        _, browser, ctx = await new_login_context(pw, monitor)
+    except Exception:
+        browser, ctx = await new_context(pw, monitor, fresh=True)
     page = await ctx.new_page()
     await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
     await page.wait_for_timeout(4000)
-    return {"pw": pw, "browser": browser, "ctx": ctx, "page": page, "ua": USER_AGENT}
+    tag = "".join(c if c.isalnum() else "_" for c in monitor.strip())
+    return {"pw": pw, "browser": browser, "ctx": ctx, "page": page, "ua": USER_AGENT, "tag": tag}
 
 
 async def _gate_attempt(st: dict, username: str, enc: str, extra: dict) -> dict:
@@ -138,13 +145,65 @@ async def _save(st: dict, monitor: str) -> bool:
     return True
 
 
-async def _begin_coro(monitor: str, username: str, password: str) -> dict:
-    from . import checker
+async def _form_login(st: dict, username: str, password: str) -> bool:
+    """Type into the visible login form like a human (login_cli Path 2).
 
+    A bare ajax POST carries no JS telemetry, so Instagram challenges it;
+    typing into the real form does, and succeeds where ajax alone loops.
+    True when a sessionid cookie now exists.
+    """
+    page = st["page"]
+    try:
+        await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
+        await page.wait_for_timeout(4000)
+        for label in ("Allow all cookies", "Allow essential and optional cookies", "Only allow essential cookies"):
+            try:
+                await page.get_by_role("button", name=label).click(timeout=3000)
+                await page.wait_for_timeout(1500)
+                break
+            except Exception:
+                pass
+        try:
+            user_box = page.get_by_label("Mobile number, username or email")
+            pass_box = page.get_by_label("Password")
+            await user_box.click(timeout=10000)
+            await page.keyboard.type(username, delay=60)
+            await pass_box.click(timeout=8000)
+            await page.keyboard.type(password, delay=70)
+            await page.wait_for_timeout(1500)
+        except Exception:
+            return await _has_session(st)
+        try:
+            clicked = await page.evaluate(
+                """() => {
+                    const els = [...document.querySelectorAll('button, [role=button]')];
+                    const b = els.find(e => (e.innerText || '').trim() === 'Log in');
+                    if (!b) return false;
+                    b.click();
+                    return true;
+                }"""
+            )
+        except Exception:
+            clicked = False
+        if not clicked:
+            return await _has_session(st)
+        await page.wait_for_timeout(8000)
+        return await _has_session(st)
+    except Exception:
+        return False
+
+
+async def _begin_coro(monitor: str, username: str, password: str) -> dict:
+    # NOTE: no checker-backoff guard here on purpose. Scraper backoff reflects
+    # 429s on profile/fetch endpoints; the login gate (accounts/login/ajax) is a
+    # different endpoint with its own limits. Blocking login for 30 min because
+    # profile fetches were throttled is a false coupling — and every backend
+    # restart fires an immediate cycle that re-arms it, trapping the admin in a
+    # restart -> cycle -> 429 -> blocked loop. Hammering is still impossible:
+    # login attempts are single-flight (_lock) and IP-throttled (10/10 min) at
+    # the API layer. Instagram's real response governs each attempt.
     st: dict | None = None
     try:
-        if checker.backoff_active(monitor):
-            return {"ok": False, "message": "Instagram is throttling this session right now. Wait ~30 min and retry."}
         st = await _open_fresh(monitor)
         import time as _t
 
@@ -162,14 +221,32 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
             _pending[monitor] = st
             st = None  # parked for the code step, not closed
             return {"ok": False, "need_code": True, "message": "Instagram sent a 6-digit SMS code. Enter it here."}
+        # Ajax gate challenged/refused: fall back to typing into the visible
+        # form like a human (same as login_cli Path 2) in this same browser.
+        try:
+            if await _form_login(st, username, password):
+                ok = await _save(st, monitor)
+                st = None
+                return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
+        except Exception:
+            pass
         if data.get("checkpoint_url") or "checkpoint" in str(data):
             url = data.get("checkpoint_url") or ""
             if url.startswith("/"):
                 url = "https://www.instagram.com" + url
             options = await _open_challenge(st, url)
+            if await _has_session(st):
+                ok = await _save(st, monitor)
+                _drop(monitor)
+                await _close_state(st)
+                st = None
+                return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
             st["username"] = username
             st["challenge"] = True
             st["expires"] = time.time() + PENDING_TTL
+            diag_body = (st.get("body") or "")[:300]
+            diag_title = st.get("title", "")
+            diag_shot = st.get("shot", "")
             _pending[monitor] = st
             st = None  # parked on the challenge page, not closed
             if options:
@@ -179,9 +256,26 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
                     "options": options,
                     "message": "Instagram wants verification. Pick how to receive the code.",
                 }
+            hint = diag_body
+            if _pending.get(monitor, {}).get("captcha"):
+                return {
+                    "ok": False,
+                    "diag": True,
+                    "page_title": diag_title,
+                    "page_text": hint,
+                    "shot": diag_shot,
+                    "message": "Instagram put an 'I am not a robot' tick-box on the server."
+                    " I ticked it — wait a minute and press Save again. If your phone's"
+                    " Instagram app asks about a suspicious login, approve 'It was me' first.",
+                }
             return {
                 "ok": False,
-                "message": "Instagram opened a verification page but showed no options. Finish one login on your phone, then retry here.",
+                "diag": True,
+                "page_title": diag_title,
+                "page_text": hint,
+                "shot": diag_shot,
+                "message": "Challenge page seen but no buttons found."
+                + (f" Page says: {hint}" if hint else ""),
             }
         msg = str(data.get("message") or data)[:160]
         return {"ok": False, "message": f"Instagram refused the login ({msg}). Check username/password."}
@@ -234,14 +328,105 @@ async def _open_challenge(st: dict, url: str) -> list[str]:
     try:
         if url:
             await page.goto(url, wait_until="domcontentloaded")
-        await page.wait_for_timeout(6000)
+        await page.wait_for_timeout(5000)
+        try:
+            from .media_store import MEDIA_DIR
+
+            MEDIA_DIR.mkdir(exist_ok=True)
+            name = f"wl_{st.get('tag', 'challenge') or 'challenge'}.png"
+            shot_path = MEDIA_DIR / name
+            await page.screenshot(path=str(shot_path))
+            st["shot_path"] = str(shot_path)
+            st["shot"] = f"/media/{name}"
+        except Exception:
+            pass
+        try:
+            st["title"] = await page.title()
+            body = await page.evaluate("() => (document.body.innerText || '').slice(0, 600)")
+            st["body"] = " ".join((body or "").split())
+        except Exception:
+            st["body"] = ""
         if await _has_session(st):
             return []
+        # Meta robot-check ("I'm not a robot" tick-box lives in Google's
+        # iframe, so parent body text never shows it — detect the iframe).
+        captcha = await _captcha_present(st)
+        if captcha:
+            st["captcha"] = True
+            if await _tick_captcha(st):
+                await page.wait_for_timeout(5000)
+                try:
+                    await page.screenshot(path=st.get("shot_path") or "/tmp/wl_captcha.png")
+                except Exception:
+                    pass
+                if await _has_session(st):
+                    return []
         if await _code_box_present(st):
             return ["Enter the code Instagram already sent"]
         return await _page_options(st)
     except Exception:
         return []
+
+
+async def _captcha_present(st: dict) -> bool:
+    """True when any frame (top or nested same-origin) shows a robot check.
+
+    Instagram serves the Meta challenge inside nested iframes, so a
+    top-document-only scan misses it: the parent body is near-empty and the
+    Google checkbox frame sits 1+ levels deep. We walk every frame and stop
+    at the first hit (cross-origin frames raise on evaluate — skipped).
+    """
+    js = (
+        "() => {"
+        " if (typeof window.grecaptcha !== 'undefined') return true;"
+        " const frames = [...document.querySelectorAll('iframe')];"
+        " if (frames.some(f => /captcha/i.test((f.src || '') + ' ' + (f.title || '') + ' ' + (f.name || '')))) return true;"
+        " const t = ((document.body && document.body.innerText) || '');"
+        " return /recaptcha|not a robot|security check/i.test(t);"
+        " }"
+    )
+    try:
+        for fr in st["page"].frames:
+            try:
+                if await fr.evaluate(js):
+                    return True
+            except Exception:
+                continue
+        return False
+    except Exception:
+        return False
+
+
+async def _tick_captcha(st: dict) -> bool:
+    """Click the 'I'm not a robot' box like a human. True if it looks ticked.
+
+    Walks the whole frame tree: the checkbox frame is usually nested inside
+    Instagram's challenge frame, so a top-level frame_locator never sees it.
+    """
+    page = st["page"]
+    try:
+        frames = list(page.frames)
+    except Exception:
+        return False
+    for fr in frames:
+        for _ in range(2):
+            try:
+                box = fr.locator(".recaptcha-checkbox-border")
+                await box.wait_for(state="visible", timeout=2500)
+                await box.hover(timeout=2000)
+                await page.wait_for_timeout(400)
+                await box.click(timeout=8000)
+                await page.wait_for_timeout(2000)
+                try:
+                    state = await fr.locator(".recaptcha-checkbox").get_attribute("aria-checked")
+                except Exception:
+                    state = None
+                if state == "true":
+                    return True
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+    return False
 
 
 async def _code_box_present(st: dict) -> bool:
@@ -305,6 +490,55 @@ async def _challenge_code_coro(monitor: str, code: str) -> dict:
         return {"ok": False, "need_code": True, "message": f"Submit hiccup ({type(exc).__name__}). Retry the code."}
 
 
+async def _recheck_coro(monitor: str) -> dict | None:
+    """Continue a parked challenge browser instead of starting over.
+
+    Every Save used to open a FRESH browser, throwing away the parked one
+    that had just ticked the robot checkbox — an endless same-error loop.
+    Now a plain Save first looks at the parked browser: session ready ->
+    save it; code box / options appeared -> steer the admin there; nothing
+    actionable -> {"retry_fresh": True} so the caller drops the stale
+    browser and tries once with the current credentials.
+    Returns None when no usable parked state exists.
+    """
+    st = _pending.get(monitor)
+    if st is None or st.get("expires", 0) < time.time():
+        _drop(monitor)
+        return None
+    try:
+        page = st.get("page")
+        if page is None:
+            return None
+        await asyncio.sleep(6)
+        try:
+            from .media_store import MEDIA_DIR
+
+            MEDIA_DIR.mkdir(exist_ok=True)
+            name = f"wl_{st.get('tag', 'challenge') or 'challenge'}.png"
+            await page.screenshot(path=str(MEDIA_DIR / name))
+            st["shot"] = f"/media/{name}"
+        except Exception:
+            pass
+        if await _has_session(st):
+            ok = await _save(st, monitor)
+            _drop(monitor)
+            await _close_state(st)
+            return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
+        if await _code_box_present(st):
+            st["expires"] = time.time() + PENDING_TTL
+            return {"ok": False, "need_code": True, "message": "Instagram sent a code. Enter it here."}
+        options = await _page_options(st)
+        if options:
+            st["expires"] = time.time() + PENDING_TTL
+            return {
+                "ok": False, "need_choice": True, "options": options,
+                "message": "Instagram wants verification. Pick how to receive the code.",
+            }
+        return {"ok": False, "retry_fresh": True}
+    except Exception:
+        return None
+
+
 async def _finish_coro(monitor: str, code: str) -> dict:
     st = _pending.get(monitor)
     if st is not None and st.get("challenge"):
@@ -326,6 +560,83 @@ async def _finish_coro(monitor: str, code: str) -> dict:
     return {"ok": False, "message": "Code rejected by Instagram. Start the login again for a fresh code."}
 
 
+async def _live_shot_coro(monitor: str) -> dict:
+    """Fresh screenshot of the parked challenge browser (live view).
+
+    Runs on the weblogin loop thread: Playwright objects belong to it.
+    Returns {"shot": "/media/..."} or {"shot": None} when no browser
+    is parked (challenge never reached, expired, or already saved).
+    """
+    st = _pending.get(monitor)
+    if st is None or st.get("expires", 0) < time.time() or st.get("page") is None:
+        return {"shot": None}
+    try:
+        from .media_store import MEDIA_DIR
+
+        MEDIA_DIR.mkdir(exist_ok=True)
+        name = f"wl_{st.get('tag', 'challenge') or 'challenge'}_live.png"
+        await st["page"].screenshot(path=str(MEDIA_DIR / name))
+        return {"shot": f"/media/{name}"}
+    except Exception:
+        return {"shot": None}
+
+
+def live_shot(monitor: str) -> dict:
+    """Thread-safe entry point for the live-view endpoint."""
+    if not _lock.acquire(blocking=False):
+        return {"shot": None}
+    try:
+        _sweep_expired()
+        try:
+            return _submit(_live_shot_coro(monitor), timeout=30.0)
+        except Exception:
+            return {"shot": None}
+    finally:
+        _lock.release()
+
+
+def grab_session(monitor: str) -> dict:
+    """Save the parked browser's session if it is already logged in.
+
+    For the human-solved case: the admin finished the challenge/code in the
+    visible window themselves — no fresh login, no navigation, just pick up
+    the session cookie if it is there now.
+    """
+    if not _lock.acquire(blocking=False):
+        return {"ok": False, "message": "Another login is in progress. Wait a minute and retry."}
+    try:
+        _sweep_expired()
+        try:
+            return _submit(_grab_coro(monitor), timeout=60.0)
+        except Exception as exc:
+            return {"ok": False, "message": f"Could not read browser ({type(exc).__name__})."}
+    finally:
+        _lock.release()
+
+
+async def _grab_coro(monitor: str) -> dict:
+    st = _pending.get(monitor)
+    if st is None or st.get("expires", 0) < time.time() or st.get("page") is None:
+        return {"ok": False, "message": "No active login browser. Press Save to start one."}
+    try:
+        if await _has_session(st):
+            ok = await _save(st, monitor)
+            _drop(monitor)
+            await _close_state(st)
+            return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
+        if await _code_box_present(st):
+            return {"ok": False, "need_code": True, "message": "Instagram sent a code. Enter it here."}
+        options = await _page_options(st)
+        if options:
+            return {
+                "ok": False, "need_choice": True, "options": options,
+                "message": "Instagram wants verification. Pick how to receive the code.",
+            }
+        return {"ok": False, "message": "Browser is open but not logged in yet. Finish the login in the window, then press this again."}
+    except Exception as exc:
+        return {"ok": False, "message": f"Could not read browser ({type(exc).__name__})."}
+
+
 def login(monitor: str, username: str, password: str, code: str | None = None, choice: int | None = None) -> dict:
     """Thread-safe entry point for the API layer. Never logs the password."""
     if not _lock.acquire(blocking=False):
@@ -337,8 +648,23 @@ def login(monitor: str, username: str, password: str, code: str | None = None, c
                 return _submit(_choose_coro(monitor, choice))
             if code:
                 return _submit(_finish_coro(monitor, code.strip()))
-            return _submit(_begin_coro(monitor, username, password))
+            rec = _submit(_recheck_coro(monitor))
+            if rec is not None and not rec.get("retry_fresh"):
+                return rec
+            # No parked progress (or stale): one real attempt with the
+            # current credentials. Same-username retries continue the flow
+            # above instead of looping from scratch.
+            _close_silently(monitor)
+            return _submit(_begin_coro(monitor, username, password), timeout=280.0)
         except Exception as exc:
+            try:
+                import traceback
+
+                with open("/tmp/wl_error.log", "a") as fh:
+                    fh.write(f"--- {time.strftime('%H:%M:%S')} {monitor} ---\n")
+                    fh.write(traceback.format_exc()[-3000:])
+            except Exception:
+                pass
             _close_silently(monitor)
             return {"ok": False, "message": f"Login attempt failed ({type(exc).__name__}). Retry in a minute."}
         finally:

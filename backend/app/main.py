@@ -70,3 +70,8 @@ app.include_router(targets.router)
 app.include_router(sessions.router)
 app.include_router(data.router)
 app.include_router(schedule.router)
+
+from fastapi.staticfiles import StaticFiles
+from .scraper.media_store import MEDIA_DIR
+
+app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")

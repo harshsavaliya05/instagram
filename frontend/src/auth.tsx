@@ -64,8 +64,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await api<CrmUser>("/auth/me");
       setCurrentUser(me);
       return me;
-    } catch {
-      logout();
+    } catch (e) {
+      // Backend down for a few seconds (restart/deploy) is NOT a logout:
+      // keep the saved token so the user stays signed in. Only a real
+      // 401 means the session actually expired.
+      if (e instanceof ApiError && e.status === 401) {
+        logout();
+      }
       return null;
     }
   }, [logout]);
@@ -80,16 +85,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [currentUser]);
 
-  // Restore session on boot.
+  // Restore session on boot. If the backend is briefly unreachable
+  // (restart/deploy), keep the token and retry instead of logging out.
   useEffect(() => {
     if (!token) {
       setLoading(false);
       return;
     }
-    loadMe().then((me) => {
-      if (me?.role === "super_admin") refreshUsers();
-      setLoading(false);
-    });
+    let cancelled = false;
+    let tries = 0;
+    const boot = async () => {
+      const me = await loadMe();
+      if (cancelled) return;
+      if (me) {
+        if (me.role === "super_admin") refreshUsers();
+        setLoading(false);
+      } else if (localStorage.getItem("crm-token")) {
+        tries += 1;
+        if (tries <= 6) {
+          setTimeout(() => {
+            if (!cancelled) void boot();
+          }, 5000);
+        } else {
+          setLoading(false);
+        }
+      } else {
+        setLoading(false);
+      }
+    };
+    void boot();
+    return () => {
+      cancelled = true;
+    };
   }, [token, loadMe, refreshUsers]);
 
   const login = async (username: string, password: string) => {

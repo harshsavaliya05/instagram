@@ -47,6 +47,13 @@ body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-x: clip;
+}
+
+/* The page itself never slides sideways on small screens. Wide data tables
+   (Activity / Watchlist grids) keep their own internal scroll instead. */
+main {
+  overflow-x: clip;
 }
 
 ::selection {

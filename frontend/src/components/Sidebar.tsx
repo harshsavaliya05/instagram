@@ -33,7 +33,7 @@ const MONITORING: Item[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/activity", label: "Activity", icon: CalendarDays },
   { to: "/watchlist", label: "Watchlist", icon: ListChecks },
-  { to: "/dummies", label: "Sessions", icon: Users },
+  { to: "/sessions", label: "Sessions", icon: Users },
   { to: "/history", label: "History", icon: History },
 ];
 

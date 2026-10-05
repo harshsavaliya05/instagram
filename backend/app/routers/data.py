@@ -25,12 +25,18 @@ def activity(
     if account:
         q = q.filter(models.Detection.account.ilike(f"%{account.strip().lower()}%"))
     if type != "All":
-        q = q.filter_by(type=type)
+        if type in ("Profile update", "Profile change"):
+            q = q.filter(models.Detection.type.in_(["Profile update", "Profile change"]))
+        else:
+            q = q.filter_by(type=type)
     try:
         df = datetime.fromisoformat(date_from)
-        dt_to = datetime.fromisoformat(date_to)
+        if len(date_to.strip()) == 10:
+            dt_to = datetime.fromisoformat(date_to.strip() + "T23:59:59.999999")
+        else:
+            dt_to = datetime.fromisoformat(date_to)
         q = q.filter(models.Detection.detected_at >= df, models.Detection.detected_at <= dt_to)
-    except ValueError:
+    except Exception:
         pass
     rows = q.order_by(desc(models.Detection.detected_at)).limit(limit).all()
     return [

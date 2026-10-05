@@ -23,14 +23,17 @@ assert valid_handle("diamond_house.mumbai") and not valid_handle("HAS SPACE!")
 assert format_count(999) == "999" and format_count(128000) == "128K"
 assert format_count(2100000) == "2.1M" and format_count(-5) == "—"
 
-# profile: baseline silent, then bio + photo detected
+# profile: baseline silent. Bio is NOT tracked (admin request) — only a real
+# photo-asset change alerts, and only when both IDs extract cleanly.
 f = ProfileFresh(username="u", bio="new bio", pic_url="pic2", followers=100, following=10)
 assert profile_events(None, f, "active") == []
 evs = profile_events({"bio": "old bio", "pic_url": "pic1"}, f, "active")
-assert len(evs) == 2 and all(e.type == "Profile change" for e in evs)
-assert any("Bio" in e.detail for e in evs)
-assert evs[0].old == "old bio" and evs[0].new == "new bio"
+assert len(evs) == 1 and evs[0].type == "Profile update"
+assert "photo" in evs[0].detail.lower()
+assert evs[0].old == "pic1" and evs[0].new == "pic2"
 assert profile_events({"bio": "new bio", "pic_url": "pic2"}, f, "active") == []
+assert profile_events({"bio": "old bio", "pic_url": "pic2"}, f, "active") == []  # bio-only: silent
+assert profile_events({"bio": "x", "pic_url": ""}, f, "active") == []  # unloadable pic: silent
 
 # status transitions
 assert status_events("active", ProfileFresh(username="u", is_private=True))[0].detail == "Account turned private"
@@ -60,14 +63,22 @@ evs, ups, missing, pruned = media_events(
     {"7_7": {"kind": "story", "taken_at": 100}}, [], False, 100 + 27 * 3600)
 assert pruned == ["7_7"] and missing == ["7_7"]
 
-# following: baseline silent, then add + remove
+# following: baseline silent, then add + remove (identity is the HANDLE —
+# numeric pks differ between API and page paths, so they must never diff)
 assert following_events({}, [FollowFresh(pk="1", username="a")], False) == []
-evs = following_events({"1": "a", "2": "b"}, [FollowFresh(pk="2", username="b"), FollowFresh(pk="3", username="c")], True)
+evs = following_events({"a": "a", "b": "b"}, [FollowFresh(pk="2", username="b"), FollowFresh(pk="3", username="c")], True)
 kinds = sorted((e.type, e.detail) for e in evs)
 assert kinds == [("Following change", "Followed · c"), ("Following change", "Unfollowed · a")], kinds
-evs = following_events({"1": "a"}, [FollowFresh(pk="9", username="BAD NAME!")], True)
+evs = following_events({"a": "a"}, [FollowFresh(pk="9", username="BAD NAME!")], True)
 assert len(evs) == 1 and evs[0].detail == "Unfollowed · a", evs  # bad handle skipped, real removal kept
 assert following_events({}, [FollowFresh(pk="9", username="BAD NAME!")], True) == []
+# newcomer DP rides along when the fetcher captured one
+evs = following_events({"b": "b"}, [FollowFresh(pk="2", username="b"),
+                                    FollowFresh(pk="3", username="c", pic_url="http://pic/c.jpg")], True)
+assert [e.pic_url for e in evs if e.detail.startswith("Followed")] == ["http://pic/c.jpg"]
+# same person, different numeric pk (API vs page path): no phantom diff
+evs = following_events({"c": "C"}, [FollowFresh(pk="999", username="c")], True)
+assert evs == []
 
 # out-of-window: old tracked post sliding past fetched pages is not a miss
 assert is_out_of_window(500, 1000) is True

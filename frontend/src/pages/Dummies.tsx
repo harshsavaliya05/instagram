@@ -9,6 +9,7 @@ const CAPACITY = 5;
 
 type MonitorRow = {
   name: string;
+  login_user: string;
   status: string;
   last_check: string;
   targets: string[];
@@ -43,6 +44,7 @@ export function Dummies() {
       setItems(
         rows.map((r) => ({
           name: r.name,
+          login_user: r.login_user ?? "",
           status: r.status as Dummy["status"],
           lastCheck: r.last_check ?? "",
           targets: r.targets ?? [],
@@ -56,9 +58,88 @@ export function Dummies() {
 
   useEffect(() => {
     refresh();
+    api<{ paused: boolean }>("/schedule/status")
+      .then((s) => setScrapingPaused(!!s.paused))
+      .catch(() => {});
   }, []);
 
-  type WebLoginRes = { ok: boolean; need_code?: boolean; need_choice?: boolean; options?: string[]; message: string };
+  type WebLoginRes = { ok: boolean; need_code?: boolean; need_choice?: boolean; diag?: boolean; options?: string[]; message: string; page_title?: string; page_text?: string; shot?: string };
+
+  const [diagShot, setDiagShot] = useState("");
+  const [diagText, setDiagText] = useState("");
+  const [liveTick, setLiveTick] = useState(0);
+  const [scrapingPaused, setScrapingPaused] = useState(false);
+
+  function diagSrc(url: string): string {
+    if (!url) return "";
+    if (url.startsWith("http://") || url.startsWith("https://")) return url;
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+    return url.startsWith("/") ? `${base}${url}` : `${base}/${url}`;
+  }
+
+  // Live view: while a challenge/code step is parked server-side, pull a
+  // fresh screenshot of the actual login browser on demand.
+  const liveTarget = replacing || (adding ? newSession.trim() : "");
+  const showLive =
+    !!liveTarget &&
+    !okMsg &&
+    (!!diagShot || needCode === liveTarget || needChoice === liveTarget);
+
+  const refreshLive = async () => {
+    if (!liveTarget || busy) return;
+    try {
+      const r = await api<{ shot: string | null }>(
+        `/sessions/${encodeURIComponent(liveTarget)}/weblogin-shot`
+      );
+      if (r.shot) {
+        setDiagShot(r.shot);
+        setLiveTick(Date.now());
+      }
+    } catch {
+      // No parked browser (or busy saving) — keep the last frame.
+    }
+  };
+
+  useEffect(() => {
+    if (!showLive) return;
+    const id = setInterval(() => {
+      void refreshLive();
+    }, 8000);
+    return () => clearInterval(id);
+  });
+
+  function DiagBlock() {
+    if (!diagShot && !diagText) return null;
+    const bust = (u: string) =>
+      `${diagSrc(u)}${u.includes("?") ? "&" : "?"}t=${liveTick}`;
+    return (
+      <div className="space-y-2 rounded-2xl border border-border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[13px] font-bold">Instagram — live view</p>
+          {showLive && (
+            <button
+              onClick={() => void refreshLive()}
+              disabled={busy}
+              title="Fresh screenshot of the login browser"
+              className="flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCw size={12} /> Refresh
+            </button>
+          )}
+        </div>
+        {diagText && (
+          <p className="text-[13px] text-muted-foreground">{diagText}</p>
+        )}
+        {diagShot && (
+          <img
+            src={bust(diagShot)}
+            alt="Instagram verification page"
+            className="w-full rounded-xl border border-border"
+          />
+        )}
+      </div>
+    );
+  }
 
   const closeAll = () => {
     setReplacing(null);
@@ -72,13 +153,52 @@ export function Dummies() {
     setNeedChoice(null);
     setChoiceOptions([]);
     setCode("");
+    setDiagShot("");
+    setDiagText("");
     setBusy(false);
     setBusyMsg("");
   };
 
+  const applyLoginRes = async (target: string, res: WebLoginRes) => {
+    if (res.ok) {
+      setOkMsg(res.message || "Session saved.");
+      setNeedCode(null);
+      setNeedChoice(null);
+      setChoiceOptions([]);
+      setDiagShot("");
+      setDiagText("");
+      setCode("");
+      setPass("");
+      setNewPass("");
+      await refresh();
+    } else if (res.need_choice) {
+      setNeedChoice(target);
+      setChoiceOptions(res.options ?? []);
+      setNeedCode(null);
+      setDiagShot("");
+      setDiagText("");
+      setOkMsg(res.message);
+    } else if (res.need_code) {
+      setNeedCode(target);
+      setNeedChoice(null);
+      setDiagShot("");
+      setDiagText("");
+      setFormError("");
+      setOkMsg(res.message);
+    } else if (res.diag) {
+      const title = (res.page_title || "").trim();
+      const text = (res.page_text || "").trim();
+      setDiagShot(res.shot ?? "");
+      setDiagText([title, text].filter(Boolean).join(" — ").slice(0, 500));
+      setFormError(res.message || "Login needs attention.");
+    } else {
+      setFormError(res.message || "Login failed.");
+    }
+  };
+
   const doWebLogin = async (monitor: string, user: string, pwd: string, smsCode?: string, choice?: number) => {
     setBusy(true);
-    setBusyMsg(smsCode ? "Verifying code…" : choice !== undefined ? "Sending code…" : "Logging into Instagram… (~30s)");
+    setBusyMsg(smsCode ? "Verifying code…" : choice !== undefined ? "Sending code…" : "Logging into Instagram… (~90s)");
     setFormError("");
     setOkMsg("");
     try {
@@ -86,30 +206,29 @@ export function Dummies() {
         method: "POST",
         body: { login_user: user.trim(), login_pass: pwd, code: smsCode || undefined, choice },
       });
-      if (res.ok) {
-        setOkMsg(res.message || "Session saved.");
-        setNeedCode(null);
-        setNeedChoice(null);
-        setChoiceOptions([]);
-        setCode("");
-        setPass("");
-        setNewPass("");
-        await refresh();
-      } else if (res.need_choice) {
-        setNeedChoice(monitor);
-        setChoiceOptions(res.options ?? []);
-        setNeedCode(null);
-        setOkMsg(res.message);
-      } else if (res.need_code) {
-        setNeedCode(monitor);
-        setNeedChoice(null);
-        setFormError("");
-        setOkMsg(res.message);
-      } else {
-        setFormError(res.message || "Login failed.");
-      }
+      await applyLoginRes(monitor, res);
     } catch (e) {
       setFormError(e instanceof ApiError ? e.message : "Login failed.");
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  };
+
+  // Browser already logged in by hand? Pick up its session — no new attempt.
+  const grabSession = async (target: string) => {
+    if (!target) return;
+    setBusy(true);
+    setBusyMsg("Checking browser session…");
+    setFormError("");
+    try {
+      const res = await api<WebLoginRes>(
+        `/sessions/${encodeURIComponent(target)}/weblogin-grab`,
+        { method: "POST" }
+      );
+      await applyLoginRes(target, res);
+    } catch (e) {
+      setFormError(e instanceof ApiError ? e.message : "Could not read browser.");
     } finally {
       setBusy(false);
       setBusyMsg("");
@@ -173,6 +292,11 @@ export function Dummies() {
             {live} of {items.length} sessions live. Each session watches a
             fixed set of targets.
           </p>
+          {scrapingPaused && (
+            <p className="mt-2 inline-block rounded-full bg-amber-500/10 px-3 py-1 text-[12px] font-bold text-amber-700 dark:text-amber-300">
+              Scraping stopped by admin — sessions are idle, statuses frozen.
+            </p>
+          )}
           {loadError && (
             <p className="mt-1 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
               {loadError}
@@ -181,7 +305,7 @@ export function Dummies() {
         </div>
         {isSuper && (
           <button
-            onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setAdding(true); }}
+            onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setDiagShot(""); setDiagText(""); setAdding(true); }}
             className="flex h-12 items-center gap-1.5 rounded-full bg-[#e60023] px-5 text-[14px] font-bold text-white hover:bg-[#cc001f]"
           >
             <Plus size={15} /> Add session
@@ -202,6 +326,11 @@ export function Dummies() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[16px] font-bold tracking-tight">
                   {d.name}
+                  {d.login_user && (
+                    <span className="ml-2 truncate text-[13px] font-semibold text-muted-foreground">
+                      @{d.login_user}
+                    </span>
+                  )}
                 </p>
                 <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
                   <Clock size={12} /> Checked {d.lastCheck}
@@ -214,7 +343,9 @@ export function Dummies() {
                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     : d.status === "Unverified"
                       ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                      : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : d.status === "Paused"
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                 )}
               >
                 {d.status}
@@ -276,7 +407,7 @@ export function Dummies() {
             {isSuper && (
               <div className="border-t border-border px-5 py-3">
                 <button
-                  onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setName(""); setPass(""); setReplacing(d.name); }}
+                  onClick={() => { setFormError(""); setOkMsg(""); setNeedCode(null); setNeedChoice(null); setChoiceOptions([]); setCode(""); setDiagShot(""); setDiagText(""); setName(""); setPass(""); setReplacing(d.name); }}
                   className="flex h-10 items-center gap-1.5 rounded-full border border-border px-4 text-[13px] font-bold text-muted-foreground hover:text-foreground"
                 >
                   <RefreshCw size={13} /> Replace session
@@ -338,6 +469,7 @@ export function Dummies() {
                   className={input}
                 />
               )}
+              <DiagBlock />
               {busy && busyMsg && (
                 <p className="text-[13px] font-medium text-muted-foreground">
                   {busyMsg}
@@ -420,6 +552,17 @@ export function Dummies() {
                   inputMode="numeric"
                   className={input}
                 />
+              )}
+              <DiagBlock />
+              {replacing && !okMsg && (diagShot || needCode === replacing || needChoice === replacing) && (
+                <button
+                  onClick={() => void grabSession(replacing)}
+                  disabled={busy}
+                  title="If the browser is already logged in, pick up its session — no new attempt"
+                  className="h-11 w-full rounded-2xl border border-emerald-500/40 text-[13px] font-bold text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-50 dark:text-emerald-300"
+                >
+                  Already logged in? Save session
+                </button>
               )}
               {busy && busyMsg && (
                 <p className="text-[13px] font-medium text-muted-foreground">

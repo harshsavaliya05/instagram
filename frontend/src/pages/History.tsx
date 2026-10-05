@@ -29,7 +29,7 @@ type TargetMini = {
   avatar_url: string;
 };
 
-const TYPES = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile change", "Following change"];
+const TYPES = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile update", "Following change"];
 
 const TONES: Record<string, string> = {
   "New post": "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -37,6 +37,7 @@ const TONES: Record<string, string> = {
   "New story": "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   Deleted: "bg-red-500/10 text-[#9e0a0a] dark:text-red-400",
   "Username watch": "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  "Profile update": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Profile change": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Following change": "bg-pink-500/10 text-pink-700 dark:text-pink-300",
 };
@@ -55,7 +56,7 @@ export function History() {
   const [q, setQ] = useState("");
   const [type, setType] = useState("All");
   const [from, setFrom] = useState("2020-01-01");
-  const [to, setTo] = useState("2026-10-01");
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [dropOpen, setDropOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -318,6 +319,7 @@ export function History() {
               <img
                 src={profile.avatar_url}
                 alt={`${exact} profile photo`}
+                referrerPolicy="no-referrer"
                 className="h-16 w-16 shrink-0 rounded-full border border-border object-cover"
               />
             ) : (

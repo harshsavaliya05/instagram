@@ -72,6 +72,34 @@ async def _api_login(ctx: BrowserContext, username: str, password: str) -> bool:
     return await _has_session(ctx)
 
 
+async def _captcha_present(page) -> bool:
+    try:
+        return await page.evaluate(
+            "() => !!document.querySelector('iframe[src*=\"recaptcha\"], iframe[title*=\"CAPTCHA\"], iframe[title*=\"captcha\"]')"
+        )
+    except Exception:
+        return False
+
+
+async def _tick_captcha(page) -> bool:
+    for _ in range(2):
+        try:
+            frame = page.frame_locator("iframe[title*='CAPTCHA'], iframe[title*='captcha']")
+            box = frame.locator(".recaptcha-checkbox-border")
+            await box.wait_for(state="visible", timeout=8000)
+            await box.hover(timeout=5000)
+            await page.wait_for_timeout(600)
+            await box.click(timeout=8000)
+            await page.wait_for_timeout(4000)
+            state = await frame.locator(".recaptcha-checkbox").get_attribute("aria-checked")
+            if state == "true":
+                return True
+        except Exception:
+            pass
+        await asyncio.sleep(2)
+    return False
+
+
 async def _solve_challenge(page, ctx: BrowserContext) -> bool:
     """After any submit without a session, assume verification is needed.
     No keyword-guessing: screenshot + state print, then take the code in
@@ -84,6 +112,19 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
         shot = "/tmp/lc_challenge.png"
         await page.screenshot(path=shot)
         print("screenshot:", shot)
+    except Exception:
+        pass
+    # Auto-tick Meta robot-check if present (same as weblogin path).
+    try:
+        if await _captcha_present(page):
+            print("Robot check found, ticking box...")
+            if await _tick_captcha(page):
+                print("Box ticked, waiting...")
+                await page.wait_for_timeout(10000)
+                if await _has_session(ctx):
+                    return True
+            else:
+                print("Could not auto-tick box, continue manually.")
     except Exception:
         pass
     print("No session yet — Instagram is holding the door.")

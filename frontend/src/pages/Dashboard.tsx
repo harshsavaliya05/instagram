@@ -21,7 +21,7 @@ type DashOut = {
 };
 
 type SessionRow = { name: string; status: string; last_check: string; targets: string[] };
-type SchedOut = { running: boolean; mode: string; interval_min: number; next_run_in_sec: number; last_cycle: string; last_result: string };
+type SchedOut = { running: boolean; paused: boolean; mode: string; interval_min: number; next_run_in_sec: number; last_cycle: string; last_result: string };
 type ActRow = { type: string; date: string; detected: string };
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -206,6 +206,8 @@ export function Dashboard() {
   const totalPosts = WEEK.reduce((a, w) => a + w.posts, 0);
   const totalStories = WEEK.reduce((a, w) => a + w.stories, 0);
   const totalReels = WEEK.reduce((a, w) => a + w.reels, 0);
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   return (
     <div className="space-y-6">
@@ -215,13 +217,17 @@ export function Dashboard() {
             Overview
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Good morning, {currentUser?.username ?? "Admin"}
+            {greeting}, {currentUser?.username ?? "Admin"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Monitoring is on schedule.{" "}
-            {sched
+            {sched?.paused
+              ? "Scraping is paused by admin. Nothing is being checked."
+              : "Monitoring is on schedule."}{" "}
+            {sched && !sched.paused
               ? `Next cycle in ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · every ${sched.interval_min} min).`
-              : "Loading schedule…"}
+              : sched && sched.paused
+                ? `Rhythm when resumed: ${sched.mode} · every ${sched.interval_min} min.`
+                : "Loading schedule…"}
           </p>
           {loadError && (
             <p className="mt-1 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
@@ -234,8 +240,12 @@ export function Dashboard() {
             <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
           </span>
-          Scheduler {sched?.running ? "active" : "starting"} ·{" "}
-          {sched ? `${sched.mode} checks every ${sched.interval_min} min` : "loading rhythm"}
+          {sched?.paused ? (
+            <>Scheduler paused · resumes {sched ? `${sched.mode} checks every ${sched.interval_min} min` : ""}</>
+          ) : (
+            <>Scheduler {sched?.running ? "active" : "starting"} ·{" "}
+            {sched ? `${sched.mode} checks every ${sched.interval_min} min` : "loading rhythm"}</>
+          )}
         </div>
       </div>
 

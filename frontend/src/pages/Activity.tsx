@@ -8,7 +8,7 @@ import { downloadExcel } from "../exportExcel";
 import { api, ApiError } from "../api";
 import { cn } from "../lib/utils";
 
-const FILTERS = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile change", "Following change"] as const;
+const FILTERS = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile update", "Following change"] as const;
 
 function timeAgo(iso: string): string {
   const t = new Date(iso).getTime();
@@ -24,6 +24,18 @@ function timeAgo(iso: string): string {
   return `${Math.floor(d / 30)} mo ago`;
 }
 
+function mediaSrc(url?: string): string {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
+    return url;
+  }
+  const base = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+  if (url.startsWith("/")) {
+    return `${base}${url}`;
+  }
+  return `${base}/media/${url}`;
+}
+
 type Row = {
   account: string;
   type: string;
@@ -35,6 +47,7 @@ type Row = {
   person?: string;
   oldText?: string;
   newText?: string;
+  mediaUrl?: string;
 };
 
 type ApiRow = {
@@ -45,6 +58,7 @@ type ApiRow = {
   detected: string;
   link: string;
   caption: string;
+  media_url?: string;
   person?: string;
   oldText?: string;
   newText?: string;
@@ -56,6 +70,7 @@ const TONES: Record<string, string> = {
   "New story": "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   Deleted: "bg-red-500/10 text-[#9e0a0a] dark:text-red-400",
   "Username watch": "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  "Profile update": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Profile change": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Following change": "bg-pink-500/10 text-pink-700 dark:text-pink-300",
 };
@@ -76,8 +91,13 @@ function TypeBadge(props: ICellRendererParams<Row>) {
 export function Activity() {
   const { theme } = useTheme();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
-  const [from, setFrom] = useState("2026-08-01");
-  const [to, setTo] = useState("2026-10-01");
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  const [to, setTo] = useState(() => todayStr());
+  const [from, setFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 60);
+    return d.toISOString().slice(0, 10);
+  });
   const [preset, setPreset] = useState<string | null>("60");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Row | null>(null);
@@ -112,6 +132,7 @@ export function Activity() {
             person: r.person || undefined,
             oldText: r.oldText || undefined,
             newText: r.newText || undefined,
+            mediaUrl: r.media_url || undefined,
           }))
         );
         setLoadError("");
@@ -128,16 +149,17 @@ export function Activity() {
 
   const setRange = (key: string, days: number | null) => {
     setPreset(key);
+    const today = todayStr();
     if (days === null) {
       setFrom("2020-01-01");
-      setTo("2026-10-01");
+      setTo(today);
       return;
     }
-    const end = new Date("2026-10-01");
+    const end = new Date();
     const start = new Date(end);
     start.setDate(end.getDate() - days);
     setFrom(start.toISOString().slice(0, 10));
-    setTo("2026-10-01");
+    setTo(today);
   };
 
   const exportRows = () => {
@@ -330,37 +352,36 @@ export function Activity() {
             </div>
 
             <div className="mt-5">
-              {selected.type === "Profile change" && selected.detail.toLowerCase().includes("bio") ? (
-                <div className="space-y-2">
-                  <div className="rounded-2xl border border-border bg-card p-4">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                      Old bio
-                    </p>
-                    <p className="mt-1 text-[14px] line-through decoration-red-500/60">
-                      {selected.oldText ?? "Previous bio text"}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                      New bio
-                    </p>
-                    <p className="mt-1 text-[14px] font-medium">
-                      {selected.newText ?? selected.detail}
-                    </p>
-                  </div>
-                </div>
-              ) : selected.type === "Profile change" ? (
-                <div className="flex items-center justify-center gap-4 rounded-2xl bg-muted p-6">
+              {selected.type === "Profile update" || selected.type === "Profile change" ? (
+                <div className="flex items-center justify-center gap-6 rounded-2xl bg-muted p-6">
                   <div className="text-center">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-background text-[22px] font-bold text-muted-foreground">
-                      {selected.account.slice(0, 1).toUpperCase()}
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-background border border-border text-[22px] font-bold text-muted-foreground overflow-hidden">
+                      {selected.oldText ? (
+                        <img
+                          src={mediaSrc(selected.oldText)}
+                          alt="Old photo"
+                          className="h-full w-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        selected.account.slice(0, 1).toUpperCase()
+                      )}
                     </div>
                     <p className="mt-2 text-[12px] font-bold text-muted-foreground">Old photo</p>
                   </div>
-                  <span className="text-[20px] text-muted-foreground">→</span>
+                  <span className="text-[20px] text-muted-foreground font-bold">→</span>
                   <div className="text-center">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald-500 bg-background text-[22px] font-bold text-foreground">
-                      {selected.account.slice(0, 1).toUpperCase()}
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald-500 bg-background text-[22px] font-bold text-foreground overflow-hidden">
+                      {(selected.newText || selected.mediaUrl) ? (
+                        <img
+                          src={mediaSrc(selected.newText || selected.mediaUrl)}
+                          alt="New profile pic"
+                          className="h-full w-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        selected.account.slice(0, 1).toUpperCase()
+                      )}
                     </div>
                     <p className="mt-2 text-[12px] font-bold text-emerald-700 dark:text-emerald-300">New photo</p>
                   </div>
@@ -409,24 +430,42 @@ export function Activity() {
                   </div>
                 </div>
               ) : selected.type === "New reel" ? (
-                <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[28px] bg-muted">
-                  <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
-                    <Eye size={26} />
-                    <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
-                      Reel preview
-                    </p>
-                    <p className="mt-1 px-6 text-center text-[12px]">
-                      Video appears here once the scraper saves real media.
-                    </p>
-                  </div>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e60023] text-white">
+                <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[28px] bg-muted border border-border">
+                  {selected.mediaUrl ? (
+                    <img
+                      src={mediaSrc(selected.mediaUrl)}
+                      alt="Reel preview"
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
+                      <Eye size={26} />
+                      <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
+                        Reel preview
+                      </p>
+                      <p className="mt-1 px-6 text-center text-[12px]">
+                        Video appears here once the scraper saves real media.
+                      </p>
+                    </div>
+                  )}
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e60023] text-white shadow-lg">
                       <Play size={22} fill="currentColor" />
                     </span>
                   </div>
                   <span className="absolute bottom-3 right-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">
                     Reel
                   </span>
+                </div>
+              ) : selected.mediaUrl ? (
+                <div className="overflow-hidden rounded-2xl border border-border bg-black/5">
+                  <img
+                    src={mediaSrc(selected.mediaUrl)}
+                    alt="Media preview"
+                    className="w-full object-cover max-h-[420px]"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
               ) : (
                 <div className="flex aspect-square w-full flex-col items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -452,9 +491,13 @@ export function Activity() {
             >
               <ExternalLink size={15} /> Open on Instagram
             </a>
-            <p className="mt-3 text-center text-[12px] text-muted-foreground">
-              Links are samples until the live scraper connects.
-            </p>
+            {selected.link && (
+              <p className="mt-3 text-center text-[12px] text-muted-foreground">
+                {selected.link.includes("/p/") || selected.link.includes("/reel/")
+                  ? "Direct link to post on Instagram"
+                  : "Opens Instagram profile"}
+              </p>
+            )}
           </div>
         </div>
       )}

@@ -29,7 +29,8 @@ export default function App() {
               <Route index element={<Dashboard />} />
               <Route path="/activity" element={<Activity />} />
               <Route path="/watchlist" element={<Watchlist />} />
-              <Route path="/dummies" element={<Dummies />} />
+              <Route path="/sessions" element={<Dummies />} />
+              <Route path="/dummies" element={<Navigate to="/sessions" replace />} />
               <Route path="/history" element={<History />} />
               <Route path="/team" element={<RequireSuper><Team /></RequireSuper>} />
               <Route path="/settings" element={<RequireSuper><Settings /></RequireSuper>} />
