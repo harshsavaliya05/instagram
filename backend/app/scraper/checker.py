@@ -495,54 +495,71 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                             ))
                             events_list.append("Photo changed")
 
-                    # 3. Post Count Changes
+                    # 3. Grid Code Comparison (page fallback).
+                    # NEVER count-diff: the count wobbles (private resets,
+                    # API-vs-page mismatch, pinned reorder) and grid[0] is
+                    # usually a pinned old post — that combo invents "new"
+                    # reels out of 32-week-old pins. ONE event PER unseen
+                    # shortcode, each with its own link. No baseline here:
+                    # with zero tracked rows the 9-item grid can't become
+                    # truth — the API feed path owns the first baseline.
+                    # Deletions are API-path only (grace misses).
                     curr_posts = fb.get("posts") or 0
-                    prev_posts = target.posts or 0
                     grid_posts = fb.get("grid_posts") or []
-                    if prev_posts > 0 and curr_posts > prev_posts:
-                        diff = curr_posts - prev_posts
-                        latest = grid_posts[0] if grid_posts else {}
-                        post_link = latest.get("link") or _profile_link(tuname)
-                        post_img = latest.get("img_src") or ""
-                        post_cap = latest.get("alt") or "New post detected on profile grid."
-                        is_reel = latest.get("is_reel") or ("/reel/" in post_link)
-
-                        saved_media = ""
-                        if post_img and ctx:
-                            import re as _re
-                            code = ""
-                            m_code = _re.search(r"/(?:p|reel)/([A-Za-z0-9_-]+)", post_link)
-                            if m_code:
-                                code = m_code.group(1)
-                            media_pk = f"post_{code}" if code else f"post_{tuname}_{curr_posts}"
-                            try:
-                                from .media_store import save_image
-                                saved = await save_image(ctx.request, post_img, media_pk)
-                                if saved:
-                                    saved_media = f"/media/{saved}"
-                            except Exception:
-                                pass
-
-                        media_to_save = saved_media or post_img
-                        db.add(Detection(
-                            account=tuname,
-                            type="New reel" if is_reel else "New post",
-                            detail=f"{diff} new {'reel' if is_reel else 'post'} published · total {curr_posts}",
-                            caption=post_cap[:2000],
-                            link=post_link,
-                            media_url=media_to_save[:1000],
-                        ))
-                        events_list.append(f"{diff} new {'reel' if is_reel else 'post'}")
-                    elif prev_posts > 0 and curr_posts < prev_posts:
-                        diff = prev_posts - curr_posts
-                        db.add(Detection(
-                            account=tuname,
-                            type="Deleted",
-                            detail=f"{diff} post removed from grid · total {curr_posts}",
-                            caption="Post was deleted from profile grid.",
-                            link=_profile_link(tuname),
-                        ))
-                        events_list.append(f"{diff} post deleted")
+                    try:
+                        import re as _re2
+                        _known_codes = {
+                            (m.shortcode or "").strip()
+                            for m in db.query(MediaItem).filter_by(target_id=target.id).all()
+                            if (m.shortcode or "").strip()
+                        }
+                        _has_rows = db.query(MediaItem).filter_by(target_id=target.id).count() > 0
+                        _grid = []
+                        _seen_codes = set()
+                        for g in grid_posts:
+                            _link = (g.get("link") or "").strip()
+                            _m = _re2.search(r"/(?:p|reel)/([A-Za-z0-9_-]+)", _link)
+                            if not _m:
+                                continue
+                            _code = _m.group(1)
+                            if _code in _seen_codes:
+                                continue
+                            _seen_codes.add(_code)
+                            _grid.append((
+                                _code, _link, (g.get("img_src") or ""),
+                                (g.get("alt") or ""), bool(g.get("is_reel")) or ("/reel/" in _link),
+                            ))
+                        if _has_rows:
+                            from .media_store import save_image as _save_img
+                            for _code, _link, _img, _cap, _is_reel in _grid:
+                                if _code in _known_codes:
+                                    continue
+                                _saved = ""
+                                if _img and ctx:
+                                    try:
+                                        _s = await _save_img(ctx.request, _img, f"code_{_code}")
+                                        if _s:
+                                            _saved = f"/media/{_s}"
+                                    except Exception:
+                                        pass
+                                db.add(Detection(
+                                    account=tuname,
+                                    type="New reel" if _is_reel else "New post",
+                                    detail=f"New {'reel' if _is_reel else 'post'} published · {_code[:16]}",
+                                    caption=(_cap or "New post detected on profile grid.")[:2000],
+                                    link=_link,
+                                    media_url=(_saved or _img)[:1000],
+                                ))
+                                db.add(MediaItem(
+                                    target_id=target.id, media_pk=f"code_{_code}",
+                                    kind="reel" if _is_reel else "post",
+                                    shortcode=_code, permalink=_link,
+                                    caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
+                                ))
+                                _known_codes.add(_code)
+                                events_list.append(f"1 new {'reel' if _is_reel else 'post'}")
+                    except Exception:
+                        pass
 
                     # 4. Following List Changes — STRICT: same rules as the API
                     # path. Count first, scroll to the very end, store the
@@ -776,6 +793,19 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -
         feed = await fetch_feed(ctx, fresh.uid, pages=1, until_pks=anchor)
         _feed_skip[target.id] = skips + 1
     new_ev, upserts, missing, _ = media_events(feed_prev, [m for m in feed if m.kind != "story"], feed_baseline, now_epoch)
+    # Convergence with the page-fallback path: it tracks posts by shortcode
+    # (media_pk "code_<shortcode>") while the API keys by numeric pk. A post
+    # the fallback already reported must not alert again here — and its row
+    # is adopted under the real numeric pk instead of duplicating.
+    code_to_row = {}
+    for r in rows:
+        if r.shortcode:
+            code_to_row.setdefault(r.shortcode, r)
+    if code_to_row:
+        new_ev = [
+            ev for ev in new_ev
+            if not (ev.code and ev.code in code_to_row and ev.media_pk not in feed_prev)
+        ]
     if not need_feed:
         missing = []  # shallow peek: new posts only, never miss-count
     # Window floor: a tracked post older than the oldest fetched item has
@@ -798,6 +828,13 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -
 
     for m in upserts + story_up:
         row = by_pk.get(m.pk)
+        if row is None and m.code and m.code in code_to_row:
+            row = code_to_row[m.code]  # fallback-tracked: adopt the real numeric pk
+            row.media_pk = m.pk
+            row.kind = m.kind
+            row.permalink = _media_link(m.kind, m.code, fresh.username)
+            row.taken_at = m.taken_at or row.taken_at
+            by_pk[m.pk] = row
         if row is None:
             db.add(MediaItem(
                 target_id=target.id, media_pk=m.pk, kind=m.kind,
