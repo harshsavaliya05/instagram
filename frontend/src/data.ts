@@ -16,7 +16,7 @@ export type Target = {
 export type Dummy = {
   name: string;
   login_user: string;
-  status: "Live" | "Expiring" | "Banned" | "OTP needed" | "Unverified" | "Paused";
+  status: "Live" | "Expiring" | "Banned" | "OTP needed" | "Session expired" | "Unverified" | "Paused";
   lastCheck: string;
   targets: string[];
 };

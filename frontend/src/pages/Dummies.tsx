@@ -345,7 +345,9 @@ export function Dummies() {
                       ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
                       : d.status === "Paused"
                         ? "bg-muted text-muted-foreground"
-                        : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        : d.status === "Session expired" || d.status === "OTP needed"
+                          ? "bg-red-500/10 text-red-700 dark:text-red-300"
+                          : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                 )}
               >
                 {d.status}
@@ -367,7 +369,9 @@ export function Dummies() {
                       ? "bg-emerald-500"
                       : d.status === "Unverified"
                         ? "bg-sky-500"
-                        : "bg-amber-500"
+                        : d.status === "Session expired" || d.status === "OTP needed"
+                          ? "bg-red-500"
+                          : "bg-amber-500"
                   )}
                   style={{ width: `${Math.min(100, (d.targets.length / CAPACITY) * 100)}%` }}
                 />
@@ -395,10 +399,18 @@ export function Dummies() {
                     <span
                       className={cn(
                         "h-1.5 w-1.5 rounded-full",
-                        d.status === "Live" ? "bg-emerald-500" : "bg-amber-500"
+                        d.status === "Live"
+                          ? "bg-emerald-500"
+                          : d.status === "Session expired" || d.status === "OTP needed"
+                            ? "bg-red-500"
+                            : "bg-amber-500"
                       )}
                     />
-                    {d.status === "Live" ? "Watching" : "Paused"}
+                    {d.status === "Live"
+                      ? "Watching"
+                      : d.status === "Session expired" || d.status === "OTP needed"
+                        ? "Login needed"
+                        : "Paused"}
                   </span>
                 </div>
               ))}

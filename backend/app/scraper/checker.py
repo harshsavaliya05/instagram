@@ -6,7 +6,7 @@ the scheduler stops touching a sick session instead of hammering it.
 
 Backoff policy:
 - No saved session file  -> skip silently (login once via login_cli).
-- IgAuthError           -> monitor "OTP needed", skip 2h, warn-log once.
+- IgAuthError           -> monitor "Session expired", skip 2h, warn-log once.
 - IgRateLimit           -> keep status, skip 30 min.
 - 3 transient failures  -> skip 15 min.
 - Success resets counters; Unverified/Expiring monitor flips to Live.
@@ -97,6 +97,39 @@ def _media_link(kind: str, code: str, username: str) -> str:
     return _profile_link(username)
 
 
+# Proven-login cache: a homepage probe runs at most once per 30 min per
+# monitor (one cheap page load, not one per target).
+_session_ok_until: dict[str, float] = {}
+SESSION_PROBE_TTL = 1800
+
+
+async def _probe_login_wall(ctx) -> bool | None:
+    """Homepage login-state probe.
+
+    True = logged-out wall showing (dead session, PROOF). False = logged in.
+    None = inconclusive (page didn't render under throttle — allege nothing).
+    """
+    page = await ctx.new_page()
+    try:
+        await page.goto(f"{BASE}/", wait_until="domcontentloaded", timeout=30000)
+        await asyncio.sleep(4)
+        body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
+        body = " ".join((body or "").split())
+        if not body:
+            return None
+        lowered = body.lower()
+        if "log into instagram" in lowered or "use another profile" in lowered:
+            return True
+        return False
+    except Exception:
+        return None
+    finally:
+        try:
+            await page.close()
+        except Exception:
+            pass
+
+
 async def _page_fallback(ctx, username: str) -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
 
@@ -113,9 +146,15 @@ async def _page_fallback(ctx, username: str) -> dict | None:
         await asyncio.sleep(5)
         body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
         body = " ".join((body or "").split())
-        if not body or "Log into Instagram" in body and "followers" not in body:
+        if not body:
             return None
         lowered = body.lower()
+        # Login wall = the saved session is dead server-side (logged out /
+        # profile-switcher screen). This is PROOF, not throttling: allege
+        # auth-expired so the monitor status flips at once instead of
+        # masquerading as "rate limited" forever.
+        if "log into instagram" in lowered or "use another profile" in lowered:
+            raise IgAuthError("Instagram session expired (login wall)")
         is_private = (
             "this profile is private" in lowered
             or "this account is private" in lowered
@@ -340,6 +379,15 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
 
         try:
             ctx = await acquire(monitor_name)
+            # Dead sessions must flip status at once — API 429s mask the
+            # logout, so prove login with one cheap homepage probe (cached
+            # 30 min per monitor) before burning API calls.
+            if _session_ok_until.get(monitor_name, 0.0) < time.time():
+                wall = await _probe_login_wall(ctx)
+                if wall:
+                    raise IgAuthError("Instagram session expired (login wall)")
+                if wall is False:
+                    _session_ok_until[monitor_name] = time.time() + SESSION_PROBE_TTL
             try:
                 fresh = await fetch_profile(ctx, tuname)
             except IgNotFound:
@@ -404,7 +452,10 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
             )
             if monitor is not None:
                 monitor.last_check = _stamp()
-                if monitor.status in ("Unverified", "Expiring"):
+                # A check that SUCCEEDS proves the session works — heal any
+                # login-related status (else a revived session stays red and
+                # the scheduler keeps skipping it forever).
+                if monitor.status in ("Unverified", "Expiring", "Session expired", "OTP needed"):
                     monitor.status = "Live"
             db.commit()
             _fail_count.pop(monitor_name, None)
@@ -414,7 +465,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
         except IgAuthError:
             db.rollback()
             if monitor is not None:
-                monitor.status = "OTP needed"
+                monitor.status = "Session expired"
                 monitor.last_check = _stamp()
             db.add(AppLog(tone="warn", message=f"{monitor_name} session expired · re-login needed"[:500]))
             db.commit()
@@ -429,6 +480,9 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
             # so auto cycles show data instead of endless 0-target runs.
             try:
                 fb = await _page_fallback(ctx, tuname)
+            except IgAuthError:
+                raise  # proven dead session: must reach the handler below,
+                # not dissolve into "rate limited"
             except Exception:
                 fb = None
             if fb:

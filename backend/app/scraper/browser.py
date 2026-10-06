@@ -20,7 +20,7 @@ def has_valid_session(monitor_name: str) -> bool:
 
     No network involved. Missing/empty file definitely means NOT logged in;
     a present cookie may still be dead server-side (that is proven by the
-    next real check, which flips status to OTP needed).
+    next real check, which flips status to Session expired).
     """
     import json
 
