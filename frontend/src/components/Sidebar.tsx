@@ -42,37 +42,34 @@ const SYSTEM: Item[] = [
   { to: "/settings", label: "Settings", icon: Settings, roles: ["super_admin"] },
 ];
 
-function Row({
-  item,
-  collapsed,
-  isMobile,
-  onNavigate,
-}: {
+
+type RowProps = {
   item: Item;
   collapsed: boolean;
   isMobile: boolean;
   onNavigate?: () => void;
-}) {
+};
+
+function MenuRow({ item, collapsed, isMobile, onNavigate }: RowProps) {
   const iconOnly = collapsed && !isMobile;
   return (
     <NavLink
       to={item.to}
       onClick={onNavigate}
-      title={iconOnly ? item.label : undefined}
       className={({ isActive }) =>
         cn(
-          "group relative flex items-center gap-3 rounded-xl px-3 py-[9px] text-[13px] transition-all",
+          "group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] transition-all",
           isActive
-            ? "bg-foreground font-bold text-background"
+            ? "bg-[#E60023]/10 font-bold text-[#FF4D67]"
             : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          iconOnly && "justify-center px-2 before:hidden"
+          iconOnly && "justify-center px-2"
         )
       }
     >
       <item.icon size={16} strokeWidth={2.1} className="shrink-0" />
       {!iconOnly && <span className="flex-1 truncate">{item.label}</span>}
       {iconOnly && (
-        <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+        <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
           {item.label}
         </span>
       )}
@@ -134,10 +131,13 @@ export function Sidebar({
           {!isMobile && (
             <button
               onClick={onToggle}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="group relative rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {collapsed ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+              <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                {collapsed ? "Expand" : "Collapse"}
+              </span>
             </button>
           )}
         </div>
@@ -159,17 +159,29 @@ export function Sidebar({
           </div>
         )}
 
-        <nav className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav
+          className={cn(
+            "flex-1 space-y-4 px-3 py-2",
+            iconOnly
+              ? "overflow-visible"
+              : "overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          )}
+        >
           {monitoring.length > 0 && (
-            <div>
+            <div className="rounded-2xl border border-border p-2">
               {!iconOnly && (
-                <p className="px-3 pb-2 text-[12px] font-semibold text-muted-foreground">
-                  Monitoring
-                </p>
+                <div className="flex items-center justify-between px-2 pb-1.5 pt-1">
+                  <p className="text-[12px] font-semibold text-muted-foreground">
+                    Monitoring
+                  </p>
+                  <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {monitoring.length}
+                  </span>
+                </div>
               )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {monitoring.map((item) => (
-                  <Row
+                  <MenuRow
                     key={item.to}
                     item={item}
                     collapsed={collapsed}
@@ -181,15 +193,20 @@ export function Sidebar({
             </div>
           )}
           {system.length > 0 && (
-            <div>
+            <div className="rounded-2xl border border-border p-2">
               {!iconOnly && (
-                <p className="px-3 pb-2 text-[12px] font-semibold text-muted-foreground">
-                  System
-                </p>
+                <div className="flex items-center justify-between px-2 pb-1.5 pt-1">
+                  <p className="text-[12px] font-semibold text-muted-foreground">
+                    System
+                  </p>
+                  <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {system.length}
+                  </span>
+                </div>
               )}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {system.map((item) => (
-                  <Row
+                  <MenuRow
                     key={item.to}
                     item={item}
                     collapsed={collapsed}
@@ -211,62 +228,75 @@ export function Sidebar({
           {!iconOnly ? (
             <div className="rounded-2xl border border-border bg-background p-3">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
+                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
                   {(currentUser?.username ?? "A").slice(0, 1).toUpperCase()}
+                  <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-[hsl(var(--background))]" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1 leading-tight">
                   <p className="truncate text-[13px] font-bold">
                     {currentUser?.username ?? "Admin"}
                   </p>
-                  <p className="truncate text-[11px] capitalize text-muted-foreground">
+                  <p className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     {(currentUser?.role ?? "super_admin").replace("_", " ")}
                   </p>
                 </div>
-              </div>
-              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                 <button
                   onClick={toggle}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                  className="group relative flex h-9 w-9 flex-none items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
-                  {theme === "dark" ? "Light" : "Dark"}
+                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                  <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                    {theme === "dark" ? "Light mode" : "Dark mode"}
+                  </span>
                 </button>
                 <button
                   onClick={() => {
                     logout();
                     navigate("/login");
                   }}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-red-500"
+                  aria-label="Logout"
+                  className="group relative flex h-9 w-9 flex-none items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-red-500 hover:text-red-500"
                 >
-                  <LogOut size={13} />
-                  Logout
+                  <LogOut size={14} />
+                  <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                    Logout
+                  </span>
                 </button>
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-1.5 overflow-hidden">
+            <div className="flex flex-col items-center gap-1.5 overflow-visible">
               <div
-                title={currentUser?.username ?? "Admin"}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background"
+                className="group relative flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background"
               >
                 {(currentUser?.username ?? "A").slice(0, 1).toUpperCase()}
+                <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                  {currentUser?.username ?? "Admin"}
+                </span>
               </div>
               <button
                 onClick={toggle}
-                title={theme === "dark" ? "Light mode" : "Dark mode"}
-                className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
+                className="group relative rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+                <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                  {theme === "dark" ? "Light mode" : "Dark mode"}
+                </span>
               </button>
               <button
                 onClick={() => {
                   logout();
                   navigate("/login");
                 }}
-                title="Log out"
-                className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-red-500"
+                aria-label="Log out"
+                className="group relative rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-red-500"
               >
                 <LogOut size={15} />
+                <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground opacity-0 shadow-xl group-hover:opacity-100">
+                  Logout
+                </span>
               </button>
             </div>
           )}

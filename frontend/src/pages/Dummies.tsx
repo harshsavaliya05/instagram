@@ -346,7 +346,7 @@ export function Dummies() {
                       : d.status === "Paused"
                         ? "bg-muted text-muted-foreground"
                         : d.status === "Session expired" || d.status === "OTP needed"
-                          ? "bg-red-500/10 text-red-700 dark:text-red-300"
+                          ? "bg-red-500/10 text-[#9e0a0a] dark:text-red-400"
                           : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                 )}
               >

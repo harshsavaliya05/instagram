@@ -397,7 +397,7 @@ export function Activity() {
                     {selected.person.slice(0, 1).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-bold text-[#2b48d4] dark:text-[#8ea2ff]">
+                    <p className="truncate text-[15px] font-bold text-foreground">
                       {selected.person}
                     </p>
                     <p className="text-[13px] text-muted-foreground">

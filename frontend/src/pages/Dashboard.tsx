@@ -211,15 +211,19 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[13px] font-semibold text-muted-foreground">
-            Overview
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+          <h1 className="font-serif text-[clamp(32px,3.4vw,44px)] leading-[1.05] tracking-tight">
             {greeting}, {currentUser?.username ?? "Admin"}
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          {loadError && (
+            <p className="mt-2 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
+              {loadError}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <p className="max-w-[320px] text-right text-[12px] leading-relaxed text-muted-foreground">
             {sched?.paused
               ? "Scraping is paused by admin. Nothing is being checked."
               : "Monitoring is on schedule."}{" "}
@@ -229,23 +233,18 @@ export function Dashboard() {
                 ? `Rhythm when resumed: ${sched.mode} · every ${sched.interval_min} min.`
                 : "Loading schedule…"}
           </p>
-          {loadError && (
-            <p className="mt-1 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
-              {loadError}
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-          <span className="relative flex h-2 w-2">
-            <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          </span>
-          {sched?.paused ? (
-            <>Scheduler paused · resumes {sched ? `${sched.mode} checks every ${sched.interval_min} min` : ""}</>
-          ) : (
-            <>Scheduler {sched?.running ? "active" : "starting"} ·{" "}
-            {sched ? `${sched.mode} checks every ${sched.interval_min} min` : "loading rhythm"}</>
-          )}
+          <div className="flex items-center gap-2.5 rounded-full border border-border bg-card py-2 pl-4 pr-5 text-xs text-muted-foreground">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            <span className="font-semibold text-foreground">
+              {sched?.paused ? "Paused" : sched?.running ? "Live" : "Starting"}
+            </span>
+            <span className="font-mono text-[11px] tabular-nums">
+              {sched ? `${sched.mode} · ${sched.interval_min}m` : "…"}
+            </span>
+          </div>
         </div>
       </div>
 

@@ -129,7 +129,7 @@ export function Watchlist() {
             <button
               onClick={() => setProfile(p.data ?? null)}
               title="View profile"
-              className="font-bold text-[#2b48d4] hover:text-[#e60023] dark:text-[#8ea2ff] dark:hover:text-[#ff4d6d]"
+              className="font-bold text-foreground hover:text-[#e60023] dark:hover:text-[#ff4d6d]"
             >
               {p.value}
             </button>
