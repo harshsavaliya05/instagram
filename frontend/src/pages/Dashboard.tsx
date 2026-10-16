@@ -228,9 +228,9 @@ export function Dashboard() {
               ? "Scraping is paused by admin. Nothing is being checked."
               : "Monitoring is on schedule."}{" "}
             {sched && !sched.paused
-              ? `Next cycle in ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · every ${sched.interval_min} min).`
+              ? `Next cycle in ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · ~${sched.interval_min} min avg).`
               : sched && sched.paused
-                ? `Rhythm when resumed: ${sched.mode} · every ${sched.interval_min} min.`
+                ? `Rhythm when resumed: ${sched.mode} · ~${sched.interval_min} min avg.`
                 : "Loading schedule…"}
           </p>
           <div className="flex items-center gap-2.5 rounded-full border border-border bg-card py-2 pl-4 pr-5 text-xs text-muted-foreground">
@@ -242,7 +242,7 @@ export function Dashboard() {
               {sched?.paused ? "Paused" : sched?.running ? "Live" : "Starting"}
             </span>
             <span className="font-mono text-[11px] tabular-nums">
-              {sched ? `${sched.mode} · ${sched.interval_min}m` : "…"}
+              {sched ? `${sched.mode} · ~${sched.interval_min}m` : "…"}
             </span>
           </div>
         </div>

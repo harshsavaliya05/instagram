@@ -228,15 +228,14 @@ async def run_cycle(reason: str) -> str:
 
 
 async def _tick_loop() -> None:
-    last_run = 0.0
-    today = ""
+    # Random rhythm, never fixed: after every cycle the next wait is rolled
+    # fresh around the base interval (never the same twice). Manual clock
+    # times are gone — a month-long catch-up simply takes as many cycles as
+    # it needs; overlap never happens (a due tick while busy just pushes out).
+    next_due = 0.0  # first boot runs promptly
     while True:
         try:
             now = datetime.now(IST)
-            day_key = now.strftime("%Y-%m-%d")
-            if day_key != today:
-                today = day_key
-                STATUS.fixed_fired_today.clear()
             settings = await asyncio.to_thread(_db_settings)
             is_paused = settings.get("scraping_paused", "false").lower() == "true"
             STATUS.paused = is_paused
@@ -261,18 +260,19 @@ async def _tick_loop() -> None:
             STATUS.running = True
             STATUS.mode = mode
             STATUS.interval_min = interval
-            hm = now.strftime("%H:%M")
-            due_fixed = hm in sched.fixed_times and hm not in STATUS.fixed_fired_today
+            from .human import roll as _roll
+
             time_now = time.time()
-            due_interval = time_now - last_run >= interval * 60
-            if due_fixed or due_interval:
-                if due_fixed:
-                    STATUS.fixed_fired_today.add(hm)
-                last_run = time_now
-                STATUS.next_run_in_sec = interval * 60
-                await run_cycle(f"fixed {hm}" if due_fixed else f"{mode} {interval}min")
+            if STATUS.cycle_active:
+                next_due = time_now + _roll("cycle-push", 4 * 60, 7 * 60)
+                STATUS.next_run_in_sec = int(next_due - time_now)
+            elif time_now >= next_due:
+                await run_cycle(f"{mode} ~{interval}min")
+                span = max(5.0, float(interval) * 60.0)
+                next_due = time.time() + _roll("cycle-gap", span * 0.7, span * 1.3)
+                STATUS.next_run_in_sec = max(0, int(next_due - time.time()))
             else:
-                STATUS.next_run_in_sec = int(interval * 60 - (time_now - last_run))
+                STATUS.next_run_in_sec = max(0, int(next_due - time_now))
         except Exception:  # noqa: BLE001 — tick loop is immortal
             pass
         await asyncio.sleep(random.uniform(25, 40))

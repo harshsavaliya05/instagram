@@ -13,7 +13,6 @@ export function Settings() {
   const [night, setNight] = useState("45");
   const [gapMin, setGapMin] = useState("3");
   const [gapMax, setGapMax] = useState("5");
-  const [fixed, setFixed] = useState("10:00, 14:00, 18:00");
   const [dayStart, setDayStart] = useState("07:00");
   const [nightStart, setNightStart] = useState("23:00");
   const [saved, setSaved] = useState(false);
@@ -63,7 +62,6 @@ export function Settings() {
         if (s.night_interval) setNight(s.night_interval);
         if (s.gap_min) setGapMin(s.gap_min);
         if (s.gap_max) setGapMax(s.gap_max);
-        if (s.fixed_times !== undefined) setFixed(s.fixed_times);
         if (s.day_start) setDayStart(s.day_start);
         if (s.night_start) setNightStart(s.night_start);
       })
@@ -90,7 +88,6 @@ export function Settings() {
           night_interval: parseInt(night, 10),
           gap_min: parseInt(gapMin, 10),
           gap_max: parseInt(gapMax, 10),
-          fixed_times: fixed,
           day_start: dayStart,
           night_start: nightStart,
         },
@@ -210,11 +207,6 @@ export function Settings() {
               <input value={gapMax} onChange={(e) => setGapMax(e.target.value)} inputMode="numeric" className={cn(field, "mt-2")} />
             </label>
           </div>
-          <label className={label}>
-            Fixed run times
-            <span className={hint}>Comma separated, 24-hour format</span>
-            <input value={fixed} onChange={(e) => setFixed(e.target.value)} className={cn(field, "mt-2 font-mono")} />
-          </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               Day starts at
@@ -258,10 +250,9 @@ export function Settings() {
             </div>
             <div className="divide-y divide-border">
               {[
-                ["Day checks", `Every ${day || "—"} min · ${dayStart || "—"} to ${nightStart || "—"}`],
-                ["Night checks", `Every ${night || "—"} min · ${nightStart || "—"} to ${dayStart || "—"}`],
+                ["Day checks", `~${day || "—"} min avg · ${dayStart || "—"} to ${nightStart || "—"}`],
+                ["Night checks", `~${night || "—"} min avg · ${nightStart || "—"} to ${dayStart || "—"}`],
                 ["Gap between targets", `${gapMin || "—"}–${gapMax || "—"} min`],
-                ["Fixed runs", fixed.trim() || "—"],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <span className="text-[13px] text-muted-foreground">{k}</span>

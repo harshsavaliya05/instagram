@@ -134,7 +134,9 @@ def current_mode(sched: Schedule, now: datetime | None = None) -> tuple[str, int
 
 def fit_gap(gap_min: int, gap_max: int, remaining_min: float, remaining_targets: int) -> float:
     """Pick a gap that respects admin range but never blows the interval budget."""
-    want = random.uniform(gap_min, gap_max) if gap_max > gap_min else float(gap_min)
+    from .human import roll as _roll
+
+    want = _roll("target-gap", float(gap_min), float(gap_max)) if gap_max > gap_min else float(gap_min)
     if remaining_targets <= 0:
         return 0.0
     budget_each = max(0.0, remaining_min / remaining_targets)
