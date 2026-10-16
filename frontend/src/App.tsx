@@ -9,6 +9,7 @@ import { Activity } from "./pages/Activity";
 import { Watchlist } from "./pages/Watchlist";
 import { Dummies } from "./pages/Dummies";
 import { History } from "./pages/History";
+import { Cycle } from "./pages/Cycle";
 import { Team } from "./pages/Team";
 import { Settings } from "./pages/Settings";
 
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="/sessions" element={<Dummies />} />
               <Route path="/dummies" element={<Navigate to="/sessions" replace />} />
               <Route path="/history" element={<History />} />
+              <Route path="/cycle" element={<Cycle />} />
               <Route path="/team" element={<RequireSuper><Team /></RequireSuper>} />
               <Route path="/settings" element={<RequireSuper><Settings /></RequireSuper>} />
             </Route>

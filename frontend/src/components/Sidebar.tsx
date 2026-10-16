@@ -9,6 +9,7 @@ import {
   ListChecks,
   LogOut,
   Moon,
+  RotateCw,
   Search,
   Settings,
   Sun,
@@ -35,6 +36,7 @@ const MONITORING: Item[] = [
   { to: "/watchlist", label: "Watchlist", icon: ListChecks },
   { to: "/sessions", label: "Sessions", icon: Users },
   { to: "/history", label: "History", icon: History },
+  { to: "/cycle", label: "Cycle", icon: RotateCw },
 ];
 
 const SYSTEM: Item[] = [
