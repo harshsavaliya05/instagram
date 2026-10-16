@@ -763,7 +763,20 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                 _code, _link, (g.get("img_src") or ""),
                                 (g.get("alt") or ""), bool(g.get("is_reel")) or ("/reel/" in _link),
                             ))
-                        if _has_rows:
+                        if not _has_rows:
+                            # No baseline yet (API never delivered one): track
+                            # this grid SILENTLY — first sight is never "new".
+                            # Next cycle onwards, unseen codes fire 1-1.
+                            for _code, _link, _img, _cap, _is_reel in _grid:
+                                db.add(MediaItem(
+                                    target_id=target.id, media_pk=f"code_{_code}",
+                                    kind="reel" if _is_reel else "post",
+                                    shortcode=_code, permalink=_link,
+                                    caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
+                                ))
+                                _known_codes.add(_code)
+                            events_list.append(f"Grid baseline: {len(_grid)} tracked")
+                        else:
                             from .media_store import save_image as _save_img
                             for _code, _link, _img, _cap, _is_reel in _grid:
                                 if _code in _known_codes:
