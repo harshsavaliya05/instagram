@@ -197,6 +197,12 @@ export function Cycle() {
             })}
           </div>
         )}
+        {sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0 && (
+          <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
+            ✓ Monitoring done — next cycle starts in about{" "}
+            {Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (random rhythm), not before.
+          </p>
+        )}
         {c?.stalled && (
           <p className="mt-3 text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
             No sign of life for 15+ minutes inside an active cycle — check backend logs. Nothing was alleged from partial work.
