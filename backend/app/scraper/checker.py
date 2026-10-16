@@ -392,6 +392,86 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         except Exception:
             pass
 
+        # Gap-fill scroll: full bakery, not 9 anchors. Slow human descent
+        # (random distance, random 3-8s beat, occasional re-read upward) so
+        # the grid XHRs deliver every item with its real taken_at. Pinned
+        # old posts are filtered later BY TIMING, never by position.
+        try:
+            from .human import pause as _gpause, roll as _groll
+
+            _seen_counts: list[int] = []
+            _stall = 0
+            for _round in range(25):
+                _dist = int(_groll("grid-dist", 600.0, 1200.0))
+                await page.evaluate(f"() => window.scrollBy(0, {_dist})")
+                await _gpause("grid-beat", 3.0, 8.0)
+                if _groll("grid-up", 0.0, 1.0) < 0.22:
+                    await page.evaluate(
+                        f"() => window.scrollBy(0, -{int(_groll('grid-up-dist', 150.0, 400.0))})"
+                    )
+                    await _gpause("grid-reread", 3.0, 6.0)
+                _n = await page.evaluate(
+                    """() => document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]').length"""
+                )
+                _seen_counts.append(int(_n or 0))
+                if len(_seen_counts) >= 4 and _seen_counts[-1] <= max(_seen_counts[:-1]):
+                    _stall += 1
+                    if _stall >= 3:
+                        break
+                else:
+                    _stall = 0
+        except Exception:
+            pass
+
+        # Harvest (code, taken_at, caption, kind) from the grid XHR bodies
+        # with a real JSON walk — regex lies across nesting levels.
+        grid_detail: list[dict] = []
+        try:
+            import json as _json
+
+            def _walk(_o):
+                if isinstance(_o, dict):
+                    _code = _o.get("code")
+                    _ts = _o.get("taken_at")
+                    if isinstance(_code, str) and _code and isinstance(_ts, int) and _ts > 0:
+                        _pt = str(_o.get("product_type") or "")
+                        _mt = _o.get("media_type")
+                        _cap = _o.get("caption")
+                        _captext = ""
+                        if isinstance(_cap, dict):
+                            _captext = str(_cap.get("text") or "")
+                        elif isinstance(_cap, str):
+                            _captext = _cap
+                        _imgu = ""
+                        try:
+                            _cands = (_o.get("image_versions2") or {}).get("candidates") or []
+                            _imgu = str((_cands[0] or {}).get("url") or "")
+                        except Exception:
+                            _imgu = ""
+                        yield {"code": _code, "taken_at": _ts,
+                               "caption": _captext[:500], "img": _imgu[:1000],
+                               "is_reel": ("clips" in _pt) or (_mt == 2)}
+                    for _v in _o.values():
+                        yield from _walk(_v)
+                elif isinstance(_o, list):
+                    for _v in _o:
+                        yield from _walk(_v)
+
+            for _resp in gql_seen:
+                try:
+                    _txt = await _resp.text()
+                except Exception:
+                    continue
+                if '"taken_at"' not in _txt or '"code"' not in _txt:
+                    continue
+                try:
+                    _data = _json.loads(_txt)
+                except Exception:
+                    continue
+                grid_detail.extend(_walk(_data))
+        except Exception:
+            pass
+
         # Exact digits like the profile shows: re-scan after all scrolling.
         exact = await _scan_gql()
 
@@ -406,6 +486,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "pic": (pic or "")[:1000],
             "following_list": following_list,
             "grid_posts": grid_posts,
+            "grid_detail": grid_detail,
             "is_private": is_private,
         }
     except Exception:
@@ -729,58 +810,142 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                         ))
                         events_list.append("Photo changed")
 
-                    # 3. Grid Code Comparison (page fallback).
-                    # NEVER count-diff: the count wobbles (private resets,
-                    # API-vs-page mismatch, pinned reorder) and grid[0] is
-                    # usually a pinned old post — that combo invents "new"
-                    # reels out of 32-week-old pins. ONE event PER unseen
-                    # shortcode, each with its own link. No baseline here:
-                    # with zero tracked rows the 9-item grid can't become
-                    # truth — the API feed path owns the first baseline.
-                    # Deletions are API-path only (grace misses).
+                    # 3. Grid Comparison with honest gap-fill.
+                    # Rule: timing decides, never position. Pinned old posts
+                    # die by taken_at, not by grid slot. Every grid item
+                    # carries its REAL upload time from the page's own XHR:
+                    #   - predates watch start  -> silent track (was never ours)
+                    #   - older than tracked max -> silent track (already had it)
+                    #   - otherwise -> fire 1-1 with the TRUE upload date.
+                    # No taken_at (DOM-only sighting) fires only post-baseline.
                     curr_posts = fb.get("posts") or 0
                     grid_posts = fb.get("grid_posts") or []
                     try:
-                        import re as _re2
-                        _known_codes = {
-                            (m.shortcode or "").strip()
-                            for m in db.query(MediaItem).filter_by(target_id=target.id).all()
-                            if (m.shortcode or "").strip()
-                        }
-                        _has_rows = db.query(MediaItem).filter_by(target_id=target.id).count() > 0
+                        import time as _t2
+                        from datetime import datetime as _dtg
+                        from datetime import timezone as _tzg
+
+                        _rows = db.query(MediaItem).filter_by(target_id=target.id).all()
+                        _known_ts = {(m.shortcode or "").strip(): (m.taken_at or 0) for m in _rows if (m.shortcode or "").strip()}
+                        _has_rows = len(_rows) > 0
+                        _max_ts = max(_known_ts.values()) if _known_ts else 0
+                        try:
+                            _watch_start = int((target.created_at or _dtg.now(_tzg.utc)).timestamp())
+                        except Exception:
+                            _watch_start = 0
+                        _detail = fb.get("grid_detail") or []
+                        _seen_d: set[str] = set()
+                        _dedup: list[dict] = []
+                        for _d in sorted(_detail, key=lambda d: (d.get("taken_at") or 0)):
+                            _c = str(_d.get("code") or "").strip()
+                            if not _c or _c in _seen_d:
+                                continue
+                            _seen_d.add(_c)
+                            _dedup.append(_d)
+                        from .media_store import save_image as _save_img
+
+                        _fired = 0
+                        for _d in _dedup:
+                            _code = str(_d.get("code") or "").strip()
+                            _ts = int(_d.get("taken_at") or 0)
+                            _is_reel = bool(_d.get("is_reel"))
+                            _link = f"{BASE}/reel/{_code}/" if _is_reel else f"{BASE}/p/{_code}/"
+                            _cap = str(_d.get("caption") or "")
+                            _prev_ts = _known_ts.get(_code)
+                            if _prev_ts:
+                                continue  # dated already: nothing to allege
+                            if _ts <= 0:
+                                # Undatable sighting: track silently once, never fire.
+                                if _code not in _known_ts:
+                                    db.add(MediaItem(
+                                        target_id=target.id, media_pk=f"code_{_code}",
+                                        kind="reel" if _is_reel else "post",
+                                        shortcode=_code, permalink=_link,
+                                        caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                    ))
+                                    _known_ts[_code] = 0
+                                continue
+                            if _ts < _watch_start or (_has_rows and _ts <= _max_ts):
+                                # Old (or predates watch): stamp timing silently.
+                                _old_row = db.query(MediaItem).filter_by(
+                                    target_id=target.id, shortcode=_code).first()
+                                if _old_row is not None:
+                                    _old_row.taken_at = _ts
+                                else:
+                                    db.add(MediaItem(
+                                        target_id=target.id, media_pk=f"code_{_code}",
+                                        kind="reel" if _is_reel else "post",
+                                        shortcode=_code, permalink=_link,
+                                        caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                        taken_at=_ts,
+                                    ))
+                                _known_ts[_code] = _ts
+                                if _ts > _max_ts:
+                                    _max_ts = _ts
+                                continue
+                            _up = _dtg.fromtimestamp(_ts, tz=IST).strftime("%d %b %Y")
+                            _detail_txt = (
+                                f"New {'reel' if _is_reel else 'post'} published · {_code[:16]}"
+                                f" · uploaded {_up}"
+                            )
+                            _img = str(_d.get("img") or "")
+                            _saved = ""
+                            if _img and ctx and (_t2.time() - _ts) < 3 * 86400:
+                                try:
+                                    _s = await _save_img(ctx.request, _img, f"code_{_code}")
+                                    if _s:
+                                        _saved = f"/media/{_s}"
+                                except Exception:
+                                    pass
+                            db.add(Detection(
+                                account=tuname,
+                                type="New reel" if _is_reel else "New post",
+                                detail=_detail_txt,
+                                caption=(_cap or "New post detected on profile grid.")[:2000],
+                                link=_link,
+                                media_url=(_saved or _img)[:1000],
+                            ))
+                            _fired += 1
+                            events_list.append(f"1 new {'reel' if _is_reel else 'post'} ({_up})")
+                            _heal = db.query(MediaItem).filter_by(
+                                target_id=target.id, shortcode=_code).first()
+                            if _heal is not None:
+                                _heal.taken_at = _ts  # undated baseline row learns its real time
+                            else:
+                                db.add(MediaItem(
+                                    target_id=target.id, media_pk=f"code_{_code}",
+                                    kind="reel" if _is_reel else "post",
+                                    shortcode=_code, permalink=_link,
+                                    caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                    taken_at=_ts,
+                                ))
+                            _known_ts[_code] = _ts
+                            if _ts > _max_ts:
+                                _max_ts = _ts
+                        # DOM anchors without XHR timing: post-baseline only.
                         _grid = []
                         _seen_codes = set()
+                        import re as _re2
+
                         for g in grid_posts:
                             _link = (g.get("link") or "").strip()
                             _m = _re2.search(r"/(?:p|reel)/([A-Za-z0-9_-]+)", _link)
                             if not _m:
                                 continue
                             _code = _m.group(1)
-                            if _code in _seen_codes:
+                            if _code in _seen_codes or _code in _known_ts:
                                 continue
                             _seen_codes.add(_code)
                             _grid.append((
                                 _code, _link, (g.get("img_src") or ""),
                                 (g.get("alt") or ""), bool(g.get("is_reel")) or ("/reel/" in _link),
                             ))
-                        if not _has_rows:
-                            # No baseline yet (API never delivered one): track
-                            # this grid SILENTLY — first sight is never "new".
-                            # Next cycle onwards, unseen codes fire 1-1.
-                            for _code, _link, _img, _cap, _is_reel in _grid:
-                                db.add(MediaItem(
-                                    target_id=target.id, media_pk=f"code_{_code}",
-                                    kind="reel" if _is_reel else "post",
-                                    shortcode=_code, permalink=_link,
-                                    caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
-                                ))
-                                _known_codes.add(_code)
-                            events_list.append(f"Grid baseline: {len(_grid)} tracked")
-                        else:
-                            from .media_store import save_image as _save_img
-                            for _code, _link, _img, _cap, _is_reel in _grid:
-                                if _code in _known_codes:
-                                    continue
+                        for _code, _link, _img, _cap, _is_reel in _grid:
+                            if _code in _known_ts:
+                                continue
+                            if _max_ts > 0:
+                                # XHR missed it but dated baseline exists:
+                                # genuinely new sighting, no upload date to claim.
                                 _saved = ""
                                 if _img and ctx:
                                     try:
@@ -792,19 +957,19 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                 db.add(Detection(
                                     account=tuname,
                                     type="New reel" if _is_reel else "New post",
-                                    detail=f"New {'reel' if _is_reel else 'post'} published · {_code[:16]}",
+                                    detail=f"New {'reel' if _is_reel else 'post'} published · {_code[:16]} · spotted {datetime.now(IST).strftime('%d %b %Y')}",
                                     caption=(_cap or "New post detected on profile grid.")[:2000],
                                     link=_link,
                                     media_url=(_saved or _img)[:1000],
                                 ))
-                                db.add(MediaItem(
-                                    target_id=target.id, media_pk=f"code_{_code}",
-                                    kind="reel" if _is_reel else "post",
-                                    shortcode=_code, permalink=_link,
-                                    caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
-                                ))
-                                _known_codes.add(_code)
-                                events_list.append(f"1 new {'reel' if _is_reel else 'post'}")
+                                events_list.append(f"1 new {'reel' if _is_reel else 'post'} (spotted)")
+                            db.add(MediaItem(
+                                target_id=target.id, media_pk=f"code_{_code}",
+                                kind="reel" if _is_reel else "post",
+                                shortcode=_code, permalink=_link,
+                                caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
+                            ))
+                            _known_ts[_code] = 0
                     except Exception:
                         pass
 
