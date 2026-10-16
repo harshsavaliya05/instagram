@@ -130,8 +130,15 @@ async def _probe_login_wall(ctx) -> bool | None:
             pass
 
 
-async def _page_fallback(ctx, username: str) -> dict | None:
+async def _page_fallback(ctx, username: str, stored_following: int = 0,
+                     has_baseline: bool = False) -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
+
+    Following-list protocol (strict): private accounts are never touched.
+    Otherwise the count comes first — if it matches the stored count AND a
+    baseline exists, the list dialog is not even opened. On change (or no
+    baseline) the dialog scrolls slow and human: random 3-8s pauses, never
+    the same pause twice in a row, all the way to the end.
 
     Returns dict(posts, followers, following, bio, is_private) or None. Page loads
     are cheaper than API bursts and still prove the session is alive.
@@ -139,6 +146,15 @@ async def _page_fallback(ctx, username: str) -> dict | None:
     banner (same signal the user sees on instagram.com/<handle>/).
     """
     import re as _re
+
+    async def _slow_pause(state: dict) -> None:
+        import random as _rand
+
+        pause = round(_rand.uniform(3.0, 8.0), 2)
+        if abs(pause - state.get("last", 0.0)) < 0.05:
+            pause = round(min(8.0, pause + 0.37), 2)
+        state["last"] = pause
+        await asyncio.sleep(pause)
 
     page = await ctx.new_page()
     gql_seen: list = []
@@ -224,17 +240,43 @@ async def _page_fallback(ctx, username: str) -> dict | None:
         if _pre.get("following", 0) > 0:
             expected_following = _pre["following"]
 
+        # Count-first gate: same count + baseline on file = the dialog is
+        # never even opened. Private accounts are never touched either.
+        _cur_fing = _pre.get("following", 0)
+        if not _cur_fing:
+            try:
+                _cur_fing = int((m_fing.group(1) if m_fing else "0").replace(",", ""))
+            except Exception:
+                _cur_fing = 0
+        need_list = (
+            not is_private
+            and (not has_baseline or stored_following <= 0
+                 or (_cur_fing > 0 and _cur_fing != stored_following))
+        )
+
         following_list: list[str] = []
-        try:
-            clicked = await page.evaluate("""() => {
-                const links = Array.from(document.querySelectorAll('header a'));
-                const f = links.find(a => a.innerText && a.innerText.toLowerCase().includes('following'));
-                if (f) { f.click(); return true; }
-                return false;
-            }""")
-            if clicked:
-                await asyncio.sleep(2.5)
-                following_list = await page.evaluate("""async (expectedCount) => {
+        pause_state = {"last": 0.0}
+        if not need_list:
+            pass  # count unchanged: list stays untouched this cycle
+        else:
+            try:
+                await _slow_pause(pause_state)  # human beat before opening
+                clicked = await page.evaluate("""() => {
+                    const links = Array.from(document.querySelectorAll('header a'));
+                    const f = links.find(a => a.innerText && a.innerText.toLowerCase().includes('following'));
+                    if (f) { f.click(); return true; }
+                    return false;
+                }""")
+                if clicked:
+                    await _slow_pause(pause_state)  # let the list breathe first
+                    import random as _rand2
+                    _pauses = []
+                    for _i in range(600):
+                        _p = round(_rand2.uniform(3.0, 8.0), 2)
+                        if _pauses and abs(_p - _pauses[-1]) < 0.05:
+                            _p = round(min(8.0, _p + 0.37), 2)
+                        _pauses.append(_p)
+                    following_list = await page.evaluate("""async (expectedCount, pauses) => {
                     const dialog = document.querySelector('div[role="dialog"]');
                     if (!dialog) return [];
 
@@ -298,12 +340,12 @@ async def _page_fallback(ctx, username: str) -> dict | None:
                             links[links.length - 1].scrollIntoView({ block: 'end' });
                         }
 
-                        await new Promise(r => setTimeout(r, 2000));
+                        await new Promise(r => setTimeout(r, (pauses[i % pauses.length] || 5) * 1000));
                         collect();
 
                         if (collected.size === prevSize) {
                             stalledCount++;
-                            await new Promise(r => setTimeout(r, 2000));
+                            await new Promise(r => setTimeout(r, (pauses[(i + 1) % pauses.length] || 5) * 1000));
                             collect();
                             if (collected.size === prevSize) {
                                 if (stalledCount >= 12) {
@@ -319,10 +361,10 @@ async def _page_fallback(ctx, username: str) -> dict | None:
                         }
                     }
                     return Array.from(collected);
-                }""", expected_following)
-                await page.keyboard.press("Escape")
-        except Exception:
-            pass
+                }""", expected_following, _pauses)
+                    await page.keyboard.press("Escape")
+            except Exception:
+                pass
 
         if expected_following > 0 and len(following_list) > expected_following:
             following_list = following_list[:expected_following]
@@ -618,7 +660,13 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
             # API throttled but page loads may still work: try light fallback
             # so auto cycles show data instead of endless 0-target runs.
             try:
-                fb = await _page_fallback(ctx, tuname)
+                _stored_fing = parse_count(target.following or "")
+                _has_base = db.query(FollowingLink).filter_by(target_id=target.id).count() > 0
+                fb = await _page_fallback(
+                    ctx, tuname,
+                    stored_following=_stored_fing if _stored_fing >= 0 else 0,
+                    has_baseline=_has_base,
+                )
             except IgAuthError:
                 raise  # proven dead session: must reach the handler below,
                 # not dissolve into "rate limited"

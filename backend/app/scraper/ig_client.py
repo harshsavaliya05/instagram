@@ -29,11 +29,22 @@ FEED_COUNT = 18
 FOLLOW_PAGES_MAX = 60  # ~3000 follows cap: bounded loop, never infinite
 FOLLOW_COUNT = 50
 # Following pages are scrolled to the very end like a human: open the list,
-# scroll, ~2s gap, scroll again, until no more loads. Admin-ordered cadence:
-# completeness of the list matters more than gap length (partial lists are
-# discarded by validation anyway, never alerted on).
-FOLLOW_GAP_MIN = 2.0
-FOLLOW_GAP_MAX = 3.0
+# scroll with a slow random 3-8s beat (never the same beat twice), until no
+# more loads. Completeness of the list matters more than gap length (partial
+# lists are discarded by validation anyway, never alerted on).
+FOLLOW_GAP_MIN = 3.0
+FOLLOW_GAP_MAX = 8.0
+_follow_last_gap = 0.0
+
+
+def _human_gap() -> float:
+    """Random 3-8s pause, never repeating the previous one back-to-back."""
+    global _follow_last_gap
+    g = round(random.uniform(FOLLOW_GAP_MIN, FOLLOW_GAP_MAX), 2)
+    if abs(g - _follow_last_gap) < 0.05:
+        g = round(min(FOLLOW_GAP_MAX, g + 0.37), 2)
+    _follow_last_gap = g
+    return g
 
 
 class IgError(Exception):
@@ -315,5 +326,5 @@ async def fetch_following(ctx: BrowserContext, user_pk: str) -> list[FollowFresh
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break
-        await asyncio.sleep(random.uniform(FOLLOW_GAP_MIN, FOLLOW_GAP_MAX))
+        await asyncio.sleep(_human_gap())
     return out
