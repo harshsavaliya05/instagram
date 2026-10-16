@@ -226,6 +226,8 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
         try:
             if await _form_login(st, username, password):
                 ok = await _save(st, monitor)
+                _drop(monitor)
+                await _close_state(st)
                 st = None
                 return {"ok": ok, "message": "Session saved." if ok else "Login did not complete — retry."}
         except Exception:

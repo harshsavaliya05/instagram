@@ -32,6 +32,8 @@ class Target(Base):
     following: Mapped[str] = mapped_column(String(16), default="—")
     bio: Mapped[str] = mapped_column(Text, default="")
     avatar_url: Mapped[str] = mapped_column(Text, default="")
+    avatar_hash: Mapped[str] = mapped_column(String(16), default="")  # dhash of last confirmed DP
+    avatar_pending: Mapped[str] = mapped_column(String(16), default="")  # dhash seen once, unconfirmed
     monitor: Mapped[str] = mapped_column(String(64), default="Auto assign")
     last_check: Mapped[str] = mapped_column(String(64), default="never")
     last_activity: Mapped[str] = mapped_column(String(255), default="")

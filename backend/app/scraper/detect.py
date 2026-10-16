@@ -58,6 +58,22 @@ def format_count(n: int) -> str:
     return f"{int(v)}M" if v.is_integer() else f"{v:.1f}M"
 
 
+def parse_count(s: str) -> int:
+    """Reverse of format_count: '29.9K' -> 29900. Returns -1 when unparsable."""
+    try:
+        t = (s or "").strip().upper().replace(",", "")
+        if not t or t == "—":
+            return -1
+        mult = 1
+        if t.endswith("K"):
+            mult, t = 1000, t[:-1]
+        elif t.endswith("M"):
+            mult, t = 1_000_000, t[:-1]
+        return int(float(t) * mult)
+    except (TypeError, ValueError):
+        return -1
+
+
 @dataclass
 class ProfileFresh:
     username: str
@@ -119,22 +135,47 @@ def extract_photo_id(url: str) -> str:
     return filename
 
 
+def dhash_bytes(body: bytes) -> str:
+    """16-hex-char difference-hash of image bytes. '' when undecodable.
+
+    Same photo at different sizes/re-encodes hashes (near-)identically;
+    different photos land far apart. URL text is never compared.
+    """
+    try:
+        import io
+
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(body)).convert("L").resize((9, 8))
+        px = list(img.getdata())
+        bits = 0
+        for y in range(8):
+            for x in range(8):
+                bits = (bits << 1) | (1 if px[y * 9 + x] > px[y * 9 + x + 1] else 0)
+        return f"{bits:016x}"
+    except Exception:
+        return ""
+
+
+def dhash_distance(a: str, b: str) -> int:
+    """Hamming distance between two dhash hex strings. 999 when invalid."""
+    try:
+        if not a or not b:
+            return 999
+        return bin(int(a, 16) ^ int(b, 16)).count("1")
+    except Exception:
+        return 999
+
+
 def profile_events(prev: dict | None, fresh: ProfileFresh, had_status: str) -> list[Event]:
     """prev is the last profile_checks row as dict (or None on first sight)."""
     if prev is None:
         return []  # baseline
     out: list[Event] = []
-    # Bio change tracking is disabled per user request
-    prev_id = extract_photo_id(prev.get("pic_url") or "")
-    fresh_id = extract_photo_id(fresh.pic_url or "")
-    if prev_id and fresh_id and prev_id != fresh_id:
-        out.append(Event(
-            type="Profile update",
-            detail="Profile photo changed",
-            caption="New profile photo detected. Old photo saved for comparison.",
-            old=(prev.get("pic_url") or "")[:1000],
-            new=fresh.pic_url[:1000],
-        ))
+    # Bio change tracking is disabled per user request.
+    # Photo-change is NOT decided here anymore: URL text lies (CDN variants,
+    # og:image vs API formats, half-loaded pages all look "different").
+    # The caller runs the hash-based gate (_avatar_decision) instead.
     return out
 
 

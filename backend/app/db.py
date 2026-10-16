@@ -35,6 +35,8 @@ def ensure_schema() -> None:
         "ALTER TABLE detections ADD COLUMN IF NOT EXISTS old_text TEXT DEFAULT ''",
         "ALTER TABLE detections ADD COLUMN IF NOT EXISTS new_text TEXT DEFAULT ''",
         "ALTER TABLE following_links ADD COLUMN IF NOT EXISTS pic_url VARCHAR(1000) DEFAULT ''",
+        "ALTER TABLE targets ADD COLUMN IF NOT EXISTS avatar_hash VARCHAR(16) DEFAULT ''",
+        "ALTER TABLE targets ADD COLUMN IF NOT EXISTS avatar_pending VARCHAR(16) DEFAULT ''",
     ]
     with engine.begin() as conn:
         for sql in alters:

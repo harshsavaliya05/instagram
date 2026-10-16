@@ -29,6 +29,7 @@ from .detect import (
     format_count,
     is_out_of_window,
     media_events,
+    parse_count,
     profile_events,
     status_events,
     valid_handle,
@@ -353,6 +354,95 @@ def _note_fail(monitor_name: str, transient: bool = False) -> None:
             _arm_backoff(monitor_name, 15)
 
 
+async def _store_avatar(ctx, tuname: str, pic_url: str, current: str) -> str:
+    """Avatar that never expires: download to /media, skip when unchanged.
+
+    Raw Instagram CDN URLs carry expiring signatures, so storing them raw
+    breaks Watchlist pictures within days. Private accounts get the same
+    treatment — the API returns their DP too.
+    """
+    import re as _re
+
+    if not pic_url:
+        return current or ""
+    from .detect import extract_photo_id
+
+    new_id = extract_photo_id(pic_url)
+    cur = current or ""
+    tag = _re.sub(r"[^0-9A-Za-z_]", "", new_id)[:30]
+    if cur.startswith("/media/") and tag and tag in cur:
+        return cur
+    if ctx is not None and tag:
+        try:
+            from .media_store import save_image
+
+            safe_user = _re.sub(r"[^0-9A-Za-z_]", "_", tuname)[:40]
+            saved = await save_image(ctx.request, pic_url, f"avatar_{safe_user}_{tag}")
+            if saved:
+                return f"/media/{saved}"
+        except Exception:
+            pass
+    if cur == pic_url:
+        return cur
+    return pic_url[:1000]
+
+
+MIN_AVATAR_BYTES = 2048  # smaller = page/photo didn't load, not a change
+DHASH_SAME_MAX = 2  # hamming distance: same photo, different size/encode
+
+
+async def _avatar_bytes(ctx, url: str) -> bytes:
+    if not url or not url.startswith("https://") or ctx is None:
+        return b""
+    try:
+        resp = await ctx.request.get(url, timeout=20000)
+        if resp.status != 200:
+            return b""
+        return (await resp.body()) or b""
+    except Exception:
+        return b""
+
+
+async def _avatar_decision(db, target, tuname: str, pic_url: str, ctx) -> tuple[bool, str, str]:
+    """Strict photo-change gate. Returns (changed, old_path, new_path).
+
+    Rules: no download (or < 2KB bytes, or undecodable) = page didn't load,
+    so NO event and NO state change. First sighting only baselines silently.
+    A new image must appear on TWO consecutive checks before a change is
+    alleged. The old /media file stays on disk as the backup.
+    """
+    from .detect import dhash_bytes, dhash_distance
+
+    old_path = target.avatar_url or ""
+    if not pic_url:
+        return False, old_path, old_path
+    body = await _avatar_bytes(ctx, pic_url)
+    if len(body) < MIN_AVATAR_BYTES:
+        return False, old_path, old_path
+    h = dhash_bytes(body)
+    if not h:
+        return False, old_path, old_path
+    confirmed = target.avatar_hash or ""
+    pending = target.avatar_pending or ""
+    if not confirmed:
+        target.avatar_hash = h  # silent baseline, never an event
+        target.avatar_pending = ""
+        if not old_path.startswith("/media/"):
+            target.avatar_url = await _store_avatar(ctx, tuname, pic_url, old_path)
+        return False, old_path, target.avatar_url or old_path
+    if dhash_distance(h, confirmed) <= DHASH_SAME_MAX:
+        target.avatar_pending = ""
+        return False, old_path, old_path
+    if pending and dhash_distance(h, pending) <= DHASH_SAME_MAX:
+        new_path = await _store_avatar(ctx, tuname, pic_url, old_path)
+        target.avatar_hash = h
+        target.avatar_pending = ""
+        target.avatar_url = new_path
+        return True, old_path, new_path
+    target.avatar_pending = h  # first sighting: watch, don't allege
+    return False, old_path, old_path
+
+
 async def _check_inner(monitor_name: str, target_username: str) -> str:
     from ..db import SessionLocal
     from ..models import AppLog, Detection, FollowingLink, MediaItem, Monitor, ProfileCheck, Target
@@ -412,22 +502,36 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
             for ev in status_events(target.status, fresh):
                 events.append((ev, _profile_link(fresh.username), last_avatar))
             for ev in profile_events(prev, fresh, target.status):
-                pic_url = fresh.pic_url if "photo" in ev.detail.lower() else ""
-                events.append((ev, _profile_link(fresh.username), pic_url))
+                events.append((ev, _profile_link(fresh.username), ""))
+            # Photo change: hash-gated (two consecutive sightings). The old
+            # /media file stays on disk as the backup.
+            changed, old_av, new_av = await _avatar_decision(db, target, tuname, fresh.pic_url, ctx)
+            if changed:
+                events.append((Event(
+                    type="Profile update",
+                    detail="Profile photo changed",
+                    caption="New profile photo detected. Old photo saved for comparison.",
+                    old=old_av[:1000],
+                    new=new_av[:1000],
+                ), _profile_link(fresh.username), new_av))
 
             target.status = "private" if fresh.is_private else "active"
             if not fresh.is_private:
                 await _check_feed(db, target, monitor_name, fresh, ctx, events)
+            # Exact digits, public AND private: web_profile_info returns real
+            # counts even for private accounts. Zero stays "—" for private
+            # (hidden) but shows as 0 for public (genuinely empty).
+            if fresh.is_private:
+                if fresh.media_count > 0:
+                    target.posts = fresh.media_count
+                target.followers = str(fresh.followers) if fresh.followers > 0 else "—"
+                target.following = str(fresh.following) if fresh.following > 0 else "—"
             else:
-                target.posts, target.followers, target.following = 0, "—", "—"
-
-            if target.status == "active":
                 target.posts = fresh.media_count
-                target.followers = format_count(fresh.followers)
-                target.following = format_count(fresh.following)
+                target.followers = str(max(0, fresh.followers))
+                target.following = str(max(0, fresh.following))
                 target.bio = (fresh.bio or "")[:500]
-                if fresh.pic_url:
-                    target.avatar_url = fresh.pic_url[:1000]
+            # Avatar (public AND private) is handled by _avatar_decision above.
 
             db.add(ProfileCheck(
                 target_id=target.id, observed_username=fresh.username.lower(),
@@ -518,36 +622,23 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                         ))
                         events_list.append("Account turned public again")
 
-                    # 1. Profile Photo Change Detection (Bio tracking disabled per user request)
+                    # 1. Profile Photo Change Detection (Bio tracking disabled per user request).
+                    # Hash-gated: same strict rules as the API path — half-loaded
+                    # pages and CDN URL variants never allege a change.
                     curr_pic = fb.get("pic") or ""
-                    prev_pic = target.avatar_url or ""
-                    if prev_pic and curr_pic:
-                        prev_id = extract_photo_id(prev_pic)
-                        curr_id = extract_photo_id(curr_pic)
-                        if prev_id and curr_id and prev_id != curr_id:
-                            saved_avatar = ""
-                            if ctx:
-                                try:
-                                    import re as _re
-                                    from .media_store import save_image
-                                    clean_id = _re.sub(r'[^0-9A-Za-z_]', '', curr_id)[:30]
-                                    saved = await save_image(ctx.request, curr_pic, f"avatar_{tuname}_{clean_id}")
-                                    if saved:
-                                        saved_avatar = f"/media/{saved}"
-                                except Exception:
-                                    pass
-                            target.avatar_url = curr_pic
-                            db.add(Detection(
-                                account=tuname,
-                                type="Profile update",
-                                detail="Profile photo changed",
-                                caption="New profile photo detected. Old photo saved for comparison.",
-                                link=_profile_link(tuname),
-                                media_url=(saved_avatar or curr_pic)[:1000],
-                                old_text=prev_pic[:1000],
-                                new_text=(saved_avatar or curr_pic)[:1000],
-                            ))
-                            events_list.append("Photo changed")
+                    changed, old_av, new_av = await _avatar_decision(db, target, tuname, curr_pic, ctx)
+                    if changed:
+                        db.add(Detection(
+                            account=tuname,
+                            type="Profile update",
+                            detail="Profile photo changed",
+                            caption="New profile photo detected. Old photo saved for comparison.",
+                            link=_profile_link(tuname),
+                            media_url=new_av[:1000],
+                            old_text=old_av[:1000],
+                            new_text=new_av[:1000],
+                        ))
+                        events_list.append("Photo changed")
 
                     # 3. Grid Code Comparison (page fallback).
                     # NEVER count-diff: the count wobbles (private resets,
@@ -695,14 +786,21 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     target.last_activity = (
                         "; ".join(events_list[:2]) if events_list else f"Auto page scrape: {fb['followers']} followers"
                     )
-                    target.followers = fb["followers"]
-                    target.following = fb["following"]
+                    # Never clobber API-verified exact digits with rounded
+                    # meta-tag guesses: fallback only fills blanks.
+                    if (target.followers or "—") in ("—", ""):
+                        v = parse_count(fb["followers"])
+                        if v >= 0:
+                            target.followers = str(v)
+                    if (target.following or "—") in ("—", ""):
+                        v = parse_count(fb["following"])
+                        if v >= 0:
+                            target.following = str(v)
                     if fb["posts"]:
                         target.posts = fb["posts"]
                     if fb.get("bio"):
                         target.bio = fb["bio"][:500]
-                    if fb.get("pic"):
-                        target.avatar_url = fb["pic"][:1000]
+                    # Avatar already handled by _avatar_decision above.
                     if monitor is not None:
                         monitor.last_check = _stamp()
                         if monitor.status in ("Unverified", "Expiring"):
