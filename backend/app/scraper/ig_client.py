@@ -166,12 +166,16 @@ async def _api_get(ctx: BrowserContext, path: str, params: dict | None = None) -
                 raise IgAuthError(f"{resp.status} on {path}")
             # Other 5xx/transient: one more try, then give up quietly.
             if attempt < MAX_RETRIES:
-                await asyncio.sleep(random.uniform(2, 5))
+                from .human import pause as _hp
+
+                await _hp("api-retry", 2.0, 5.0)
         except (IgAuthError, IgRateLimit, IgNotFound):
             raise
         except Exception:
             if attempt < MAX_RETRIES:
-                await asyncio.sleep(random.uniform(2, 5))
+                from .human import pause as _hp2
+
+                await _hp2("api-retry", 2.0, 5.0)
     if last_status == 429:
         raise IgRateLimit(f"429 on {path}")
     raise IgError(f"GET {path} failed (status {last_status})")
@@ -270,7 +274,9 @@ async def fetch_feed(
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break
-        await asyncio.sleep(random.uniform(1, 3))  # human pause between pages
+        from .human import pause as _hp3
+
+        await _hp3("feed-page", 1.0, 3.0)  # human pause between pages
     return out
 
 
@@ -302,7 +308,9 @@ async def fetch_following(ctx: BrowserContext, user_pk: str) -> list[FollowFresh
     if not user_pk.isdigit():
         raise IgError("bad user id")
     # Human opens the list, looks around, then starts scrolling.
-    await asyncio.sleep(random.uniform(5, 10))
+    from .human import pause as _hp4
+
+    await _hp4("follow-open", 5.0, 10.0)
     out: list[FollowFresh] = []
     max_id: str | None = None
     for _ in range(FOLLOW_PAGES_MAX):

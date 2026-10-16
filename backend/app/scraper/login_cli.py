@@ -82,21 +82,21 @@ async def _captcha_present(page) -> bool:
 
 
 async def _tick_captcha(page) -> bool:
+    from .human import click_human, pause as _hp, wait_page as _wp
+
     for _ in range(2):
         try:
             frame = page.frame_locator("iframe[title*='CAPTCHA'], iframe[title*='captcha']")
             box = frame.locator(".recaptcha-checkbox-border")
             await box.wait_for(state="visible", timeout=8000)
-            await box.hover(timeout=5000)
-            await page.wait_for_timeout(600)
-            await box.click(timeout=8000)
-            await page.wait_for_timeout(4000)
+            await click_human(page, box, "lc-captcha")
+            await _wp(page, "lc-captcha-settle", 3000, 5500)
             state = await frame.locator(".recaptcha-checkbox").get_attribute("aria-checked")
             if state == "true":
                 return True
         except Exception:
             pass
-        await asyncio.sleep(2)
+        await _hp("lc-captcha-retry", 1.5, 3.0)
     return False
 
 
@@ -104,7 +104,9 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
     """After any submit without a session, assume verification is needed.
     No keyword-guessing: screenshot + state print, then take the code in
     the terminal and type it into the form ourselves (3 tries)."""
-    await asyncio.sleep(6)
+    from .human import pause as _hp, wait_page as _wp
+
+    await _hp("lc-challenge", 5.0, 8.0)
     if await _has_session(ctx):
         return True
     try:
@@ -120,7 +122,7 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
             print("Robot check found, ticking box...")
             if await _tick_captcha(page):
                 print("Box ticked, waiting...")
-                await page.wait_for_timeout(10000)
+                await _wp(page, "lc-ticked", 8000, 12000)
                 if await _has_session(ctx):
                     return True
             else:
@@ -140,6 +142,7 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
         pick = input("Option number that continues verification (or Enter if a code box is visible): ").strip()
         if pick.isdigit():
             idx = int(pick) - 1
+            await _hp("lc-pick", 0.8, 2.0)
             await page.evaluate(
                 """(idx) => {
                     const els = [...document.querySelectorAll('button, [role=button], a')].filter(e => (e.innerText || '').trim().length > 0);
@@ -147,7 +150,7 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
                 }""",
                 idx,
             )
-            await asyncio.sleep(6)
+            await _hp("lc-picked", 5.0, 8.0)
     except Exception as exc:
         print("option click failed:", type(exc).__name__)
     for _ in range(3):
@@ -176,14 +179,16 @@ async def _solve_challenge(page, ctx: BrowserContext) -> bool:
         except Exception as exc:
             print("challenge fill failed:", type(exc).__name__)
             continue
-        await asyncio.sleep(8)
+        await _hp("lc-code", 6.0, 10.0)
         if await _has_session(ctx):
             return True
     return await _has_session(ctx)
 
 
 async def _has_session(ctx: BrowserContext) -> bool:
-    await asyncio.sleep(3)
+    from .human import pause as _hps
+
+    await _hps("lc-settle", 2.0, 4.5)
     return any(c["name"] == "sessionid" for c in await ctx.cookies())
 
 
@@ -212,9 +217,11 @@ async def main() -> None:
     async with async_playwright() as pw:
         browser, ctx = await new_context(pw, args.monitor, headless=not args.headed)
         page = await ctx.new_page()
+        from .human import click_human as _lc, pause as _hp2, type_delay as _td, wait_page as _wp2
+
         try:
             await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
-            await page.wait_for_timeout(4000)
+            await _wp2(page, "lc-open", 3000, 5500)
 
             if await _api_login(ctx, args.username, password):
                 del password
@@ -224,8 +231,8 @@ async def main() -> None:
             print("API login did not complete — falling back to form typing.")
             for label in ("Allow all cookies", "Allow essential and optional cookies", "Only allow essential cookies"):
                 try:
-                    await page.get_by_role("button", name=label).click(timeout=3000)
-                    await page.wait_for_timeout(1500)
+                    await _lc(page, page.get_by_role("button", name=label).first, "lc-cookie")
+                    await _wp2(page, "lc-cookie-settle", 1000, 2200)
                     break
                 except Exception:
                     pass
@@ -233,32 +240,23 @@ async def main() -> None:
             try:
                 user_box = page.get_by_label("Mobile number, username or email")
                 pass_box = page.get_by_label("Password")
-                await user_box.click(timeout=10000)
-                await page.keyboard.type(args.username, delay=60)
-                await pass_box.click(timeout=8000)
-                await page.keyboard.type(password, delay=70)
-                await page.wait_for_timeout(1500)
+                await _lc(page, user_box, "lc-user")
+                await page.keyboard.type(args.username, delay=_td("lc-type-u"))
+                await _lc(page, pass_box, "lc-pass")
+                await page.keyboard.type(password, delay=_td("lc-type-p"))
+                await _wp2(page, "lc-typed", 1000, 2200)
                 filled = True
             except Exception:
                 print("Login form not found — session may already be valid.")
             if filled:
                 try:
-                    result = await page.evaluate(
-                        """() => {
-                            const els = [...document.querySelectorAll('button, [role=button]')];
-                            const b = els.find(e => (e.innerText || '').trim() === 'Log in');
-                            if (!b) return 'no-button';
-                            b.click();
-                            return 'clicked';
-                        }"""
-                    )
-                    print("submit:", result)
-                    if result == "clicked":
-                        if await _solve_challenge(page, ctx):
-                            print("Challenge cleared.")
-                        else:
-                            print("Still no session after submit — press Enter to close, or Ctrl+C.")
-                            input()
+                    await _lc(page, page.get_by_role("button", name="Log in").first, "lc-go")
+                    print("submit: clicked")
+                    if await _solve_challenge(page, ctx):
+                        print("Challenge cleared.")
+                    else:
+                        print("Still no session after submit — press Enter to close, or Ctrl+C.")
+                        input()
                 except Exception as exc:
                     print("submit failed:", type(exc).__name__)
         finally:

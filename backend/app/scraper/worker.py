@@ -179,7 +179,9 @@ async def run_cycle(reason: str) -> str:
         mode, interval = S.current_mode(sched)
 
         async def one(mname: str, tlist: list[str]) -> tuple[int, str]:
-            await asyncio.sleep(random.uniform(0, 45))  # stagger starts
+            from .human import pause as _hstag
+
+            await _hstag("cycle-stagger", 0.0, 45.0)  # stagger starts
             if checker.backoff_active(mname):
                 return 0, "backoff"
             res = await S.run_monitor_cycle(mname, tlist, sched, interval, check_fn=checker.check_one)
@@ -251,7 +253,7 @@ async def _tick_loop() -> None:
                 except Exception:
                     pass
                 STATUS.next_run_in_sec = 0
-                await asyncio.sleep(10)
+                await asyncio.sleep(random.uniform(8, 14))
                 continue
 
             sched = S.load_schedule(settings)
@@ -273,7 +275,7 @@ async def _tick_loop() -> None:
                 STATUS.next_run_in_sec = int(interval * 60 - (time_now - last_run))
         except Exception:  # noqa: BLE001 — tick loop is immortal
             pass
-        await asyncio.sleep(30)
+        await asyncio.sleep(random.uniform(25, 40))
 
 
 async def start() -> None:

@@ -112,7 +112,9 @@ async def _probe_login_wall(ctx) -> bool | None:
     page = await ctx.new_page()
     try:
         await page.goto(f"{BASE}/", wait_until="domcontentloaded", timeout=30000)
-        await asyncio.sleep(4)
+        from .human import pause as _hpause
+
+        await _hpause("probe-load", 3.0, 6.0)
         body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
         body = " ".join((body or "").split())
         if not body:
@@ -161,7 +163,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     try:
         page.on("response", lambda r: gql_seen.append(r) if "graphql" in (r.url or "") else None)
         await page.goto(f"{BASE}/{username}/", wait_until="domcontentloaded", timeout=30000)
-        await asyncio.sleep(5)
+        from .human import pause as _hpause3
+
+        await _hpause3("page-load", 4.0, 7.0)
         body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
         body = " ".join((body or "").split())
         if not body:
@@ -269,14 +273,12 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                 }""")
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
-                    import random as _rand2
-                    _pauses = []
-                    for _i in range(600):
-                        _p = round(_rand2.uniform(3.0, 8.0), 2)
-                        if _pauses and abs(_p - _pauses[-1]) < 0.05:
-                            _p = round(min(8.0, _p + 0.37), 2)
-                        _pauses.append(_p)
-                    following_list = await page.evaluate("""async (expectedCount, pauses) => {
+                    from .human import roll_blocks, roll_bools, roll_fracs, roll_seq
+                    _pauses = roll_seq("dlg-pause", 3.0, 8.0, 600)
+                    _fracs = roll_fracs("dlg-landing", 600)
+                    _blocks = roll_blocks("dlg-block", 600)
+                    _ups = roll_bools("dlg-reread", 600)
+                    following_list = await page.evaluate("""async (expectedCount, pauses, fracs, blocks, ups) => {
                     const dialog = document.querySelector('div[role="dialog"]');
                     if (!dialog) return [];
 
@@ -332,12 +334,16 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             break;
                         }
 
-                        scrollable.scrollTop = scrollable.scrollHeight;
+                        const frac = fracs[i % fracs.length] || 1;
+                        if (ups[i % ups.length]) {
+                            scrollable.scrollTop = scrollable.scrollHeight * Math.max(0.1, frac - 0.25);
+                        }
+                        scrollable.scrollTop = scrollable.scrollHeight * frac;
                         scrollable.dispatchEvent(new Event('scroll', { bubbles: true }));
 
                         const links = dialog.querySelectorAll('a[href*="instagram.com/"]');
                         if (links.length > 0) {
-                            links[links.length - 1].scrollIntoView({ block: 'end' });
+                            links[links.length - 1].scrollIntoView({ block: blocks[i % blocks.length] || 'end' });
                         }
 
                         await new Promise(r => setTimeout(r, (pauses[i % pauses.length] || 5) * 1000));
@@ -361,7 +367,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         }
                     }
                     return Array.from(collected);
-                }""", expected_following, _pauses)
+                }""", expected_following, _pauses, _fracs, _blocks, _ups)
                     await page.keyboard.press("Escape")
             except Exception:
                 pass
@@ -969,7 +975,9 @@ async def _person_pic(ctx, username: str) -> str:
         from .ig_client import fetch_profile
 
         p = await fetch_profile(ctx, (username or "").strip().lower())
-        await asyncio.sleep(random.uniform(1, 2))  # gentle: diffs can burst
+        from .human import pause as _hpause2
+
+        await _hpause2("person-pic", 1.0, 2.5)  # gentle: diffs can burst
         return (p.pic_url or "")[:1000]
     except Exception:
         return ""
@@ -1000,14 +1008,16 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -
     # Never profile-open -> instant-anything like a bot. Sleeps hold no slot
     # AND no DB connection.
     _park(db)
-    await asyncio.sleep(random.uniform(30, 60))
+    from .human import pause as _hpfeed
+
+    await _hpfeed("feed-beat", 30.0, 60.0)
     stories = await fetch_stories(ctx, fresh.uid)
     story_prev = {k: v for k, v in prev.items() if v["kind"] == "story"}
     story_baseline = db.query(ProfileCheck).filter_by(target_id=target.id).count() == 0 and not story_prev
     story_ev, story_up, story_missing, pruned = media_events(story_prev, stories, story_baseline, now_epoch)
 
     # Scroll down to the grid, then look at recent posts.
-    await asyncio.sleep(random.uniform(5, 10))
+    await _hpfeed("grid-beat", 5.0, 10.0)
     _park(db)
     feed_prev = {k: v for k, v in prev.items() if v["kind"] in ("post", "reel")}
     feed_baseline = not any(v["kind"] in ("post", "reel") for v in prev.values())

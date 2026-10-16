@@ -99,7 +99,9 @@ async def _open_fresh(monitor: str) -> dict:
         browser, ctx = await new_context(pw, monitor, fresh=True)
     page = await ctx.new_page()
     await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
-    await page.wait_for_timeout(4000)
+    from .human import wait_page as _wp
+
+    await _wp(page, "wl-open", 3000, 5500)
     tag = "".join(c if c.isalnum() else "_" for c in monitor.strip())
     return {"pw": pw, "browser": browser, "ctx": ctx, "page": page, "ua": USER_AGENT, "tag": tag}
 
@@ -130,7 +132,9 @@ async def _gate_attempt(st: dict, username: str, enc: str, extra: dict) -> dict:
 
 
 async def _has_session(st: dict) -> bool:
-    await asyncio.sleep(3)
+    from .human import pause as _hp
+
+    await _hp("wl-settle", 2.0, 4.5)
     return any(c["name"] == "sessionid" for c in await st["ctx"].cookies())
 
 
@@ -153,41 +157,36 @@ async def _form_login(st: dict, username: str, password: str) -> bool:
     True when a sessionid cookie now exists.
     """
     page = st["page"]
+    from .human import click_human, pause as _hp2, type_delay, wait_page as _wp2
+
     try:
         await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
-        await page.wait_for_timeout(4000)
+        await _wp2(page, "wl-form", 3000, 5500)
         for label in ("Allow all cookies", "Allow essential and optional cookies", "Only allow essential cookies"):
             try:
-                await page.get_by_role("button", name=label).click(timeout=3000)
-                await page.wait_for_timeout(1500)
+                await click_human(page, page.get_by_role("button", name=label).first, "wl-cookie")
+                await _wp2(page, "wl-cookie-settle", 1000, 2200)
                 break
             except Exception:
                 pass
         try:
             user_box = page.get_by_label("Mobile number, username or email")
             pass_box = page.get_by_label("Password")
-            await user_box.click(timeout=10000)
-            await page.keyboard.type(username, delay=60)
-            await pass_box.click(timeout=8000)
-            await page.keyboard.type(password, delay=70)
-            await page.wait_for_timeout(1500)
+            await click_human(page, user_box, "wl-user")
+            await page.keyboard.type(username, delay=type_delay("wl-type-u"))
+            await click_human(page, pass_box, "wl-pass")
+            await page.keyboard.type(password, delay=type_delay("wl-type-p"))
+            await _wp2(page, "wl-typed", 1000, 2200)
         except Exception:
             return await _has_session(st)
         try:
-            clicked = await page.evaluate(
-                """() => {
-                    const els = [...document.querySelectorAll('button, [role=button]')];
-                    const b = els.find(e => (e.innerText || '').trim() === 'Log in');
-                    if (!b) return false;
-                    b.click();
-                    return true;
-                }"""
-            )
+            await click_human(page, page.get_by_role("button", name="Log in").first, "wl-go")
+            clicked = True
         except Exception:
             clicked = False
         if not clicked:
             return await _has_session(st)
-        await page.wait_for_timeout(8000)
+        await _wp2(page, "wl-after-go", 6000, 10000)
         return await _has_session(st)
     except Exception:
         return False
@@ -327,10 +326,12 @@ async def _page_options(st: dict) -> list[str]:
 async def _open_challenge(st: dict, url: str) -> list[str]:
     """Land on Instagram's verification page inside the login attempt."""
     page = st["page"]
+    from .human import pause as _hp3, wait_page as _wp3
+
     try:
         if url:
             await page.goto(url, wait_until="domcontentloaded")
-        await page.wait_for_timeout(5000)
+        await _wp3(page, "wl-challenge", 4000, 6500)
         try:
             from .media_store import MEDIA_DIR
 
@@ -356,7 +357,7 @@ async def _open_challenge(st: dict, url: str) -> list[str]:
         if captcha:
             st["captcha"] = True
             if await _tick_captcha(st):
-                await page.wait_for_timeout(5000)
+                await _wp3(page, "wl-captcha", 4000, 6500)
                 try:
                     await page.screenshot(path=st.get("shot_path") or "/tmp/wl_captcha.png")
                 except Exception:
@@ -406,6 +407,8 @@ async def _tick_captcha(st: dict) -> bool:
     Instagram's challenge frame, so a top-level frame_locator never sees it.
     """
     page = st["page"]
+    from .human import pause as _hp4, wait_page as _wp4
+
     try:
         frames = list(page.frames)
     except Exception:
@@ -415,10 +418,27 @@ async def _tick_captcha(st: dict) -> bool:
             try:
                 box = fr.locator(".recaptcha-checkbox-border")
                 await box.wait_for(state="visible", timeout=2500)
-                await box.hover(timeout=2000)
-                await page.wait_for_timeout(400)
-                await box.click(timeout=8000)
-                await page.wait_for_timeout(2000)
+                await _hp4("captcha-hover", 0.3, 0.9)
+                try:
+                    _bbox = await box.bounding_box()
+                except Exception:
+                    _bbox = None
+                if _bbox:
+                    import random as _rcap
+
+                    await page.mouse.move(
+                        _bbox["x"] + _rcap.uniform(0.2, 0.8) * _bbox["width"],
+                        _bbox["y"] + _rcap.uniform(0.2, 0.8) * _bbox["height"],
+                    )
+                await _hp4("captcha-aim", 0.3, 0.8)
+                if _bbox:
+                    await page.mouse.click(
+                        _bbox["x"] + _rcap.uniform(0.2, 0.8) * _bbox["width"],
+                        _bbox["y"] + _rcap.uniform(0.2, 0.8) * _bbox["height"],
+                    )
+                else:
+                    await box.click(timeout=8000)
+                await _wp4(page, "captcha-tick", 1500, 2800)
                 try:
                     state = await fr.locator(".recaptcha-checkbox").get_attribute("aria-checked")
                 except Exception:
@@ -427,7 +447,9 @@ async def _tick_captcha(st: dict) -> bool:
                     return True
             except Exception:
                 pass
-            await asyncio.sleep(0.5)
+            from .human import pause as _hp5
+
+            await _hp5("captcha-retry", 0.4, 0.9)
     return False
 
 
@@ -451,7 +473,9 @@ async def _choose_coro(monitor: str, idx: int) -> dict:
         if res != "clicked":
             return {"ok": False, "need_choice": True, "options": await _page_options(st),
                     "message": "That option did not respond. Pick another."}
-        await asyncio.sleep(6)
+        from .human import pause as _hp6
+
+        await _hp6("wl-choose", 5.0, 8.0)
         if await _has_session(st):
             ok = await _save(st, monitor)
             _drop(monitor)
@@ -481,7 +505,9 @@ async def _challenge_code_coro(monitor: str, code: str) -> dict:
         if res == "no-input":
             return {"ok": False, "need_choice": True, "options": await _page_options(st),
                     "message": "No code box on the page yet. Pick an option first."}
-        await asyncio.sleep(8)
+        from .human import pause as _hp7
+
+        await _hp7("wl-code", 6.0, 10.0)
         if await _has_session(st):
             ok = await _save(st, monitor)
             _drop(monitor)
@@ -511,7 +537,9 @@ async def _recheck_coro(monitor: str) -> dict | None:
         page = st.get("page")
         if page is None:
             return None
-        await asyncio.sleep(6)
+        from .human import pause as _hp8
+
+        await _hp8("wl-recheck", 5.0, 8.0)
         try:
             from .media_store import MEDIA_DIR
 
