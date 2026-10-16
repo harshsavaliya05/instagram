@@ -415,6 +415,38 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             _vis_posts = 0
         _skip_grid = bool(is_private and _vis_posts <= 0)
         if _skip_grid:
+            # Private + empty grid: nothing to harvest — but observe like a
+            # human (30-60s, random cursor, small scrolls) so the page fully
+            # loads and counts settle. Never a rushed in-and-out.
+            try:
+                import random as _orand
+
+                from .human import pause as _opause
+
+                _budget = _orand.uniform(30.0, 60.0)
+                _spent = 0.0
+                _vp = await page.evaluate(
+                    "() => ({w: window.innerWidth || 1280, h: window.innerHeight || 800})"
+                ) or {}
+                _vw = int((_vp or {}).get("w") or 1280)
+                _vh = int((_vp or {}).get("h") or 800)
+                while _spent < _budget:
+                    try:
+                        await page.mouse.move(
+                            _orand.uniform(0.1, 0.9) * _vw,
+                            _orand.uniform(0.15, 0.85) * _vh,
+                        )
+                    except Exception:
+                        pass
+                    try:
+                        await page.evaluate(
+                            "() => window.scrollBy(0, %d)" % int(_orand.uniform(-300, 500))
+                        )
+                    except Exception:
+                        pass
+                    _spent += await _opause("priv-observe", 8.0, 15.0)
+            except Exception:
+                pass
             grid_detail = []
             grid_posts = []
             exact = await _scan_gql()
