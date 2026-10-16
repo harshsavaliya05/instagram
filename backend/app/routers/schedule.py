@@ -32,6 +32,7 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
             "started_at": STATUS.cycle_started_at,
             "current_monitor": STATUS.current_monitor,
             "current_target": STATUS.current_target,
+            "current_map": dict(STATUS.current_map or {}),
             "total": total,
             "done": list(STATUS.done or []),
             "plan": STATUS.plan or [],

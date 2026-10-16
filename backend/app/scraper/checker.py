@@ -1414,6 +1414,11 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     from .human import pause as _hpfeed
 
     await _hpfeed("feed-beat", 30.0, 60.0)
+    if beat is not None:
+        try:
+            beat()
+        except Exception:
+            pass
     stories = await fetch_stories(ctx, fresh.uid)
     story_prev = {k: v for k, v in prev.items() if v["kind"] == "story"}
     story_baseline = db.query(ProfileCheck).filter_by(target_id=target.id).count() == 0 and not story_prev
@@ -1421,6 +1426,11 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
 
     # Scroll down to the grid, then look at recent posts.
     await _hpfeed("grid-beat", 5.0, 10.0)
+    if beat is not None:
+        try:
+            beat()
+        except Exception:
+            pass
     _park(db)
     feed_prev = {k: v for k, v in prev.items() if v["kind"] in ("post", "reel")}
     feed_baseline = not any(v["kind"] in ("post", "reel") for v in prev.values())

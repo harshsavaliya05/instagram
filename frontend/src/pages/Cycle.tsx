@@ -7,6 +7,7 @@ type CycleOut = {
   started_at: number;
   current_monitor: string;
   current_target: string;
+  current_map: Record<string, string>;
   total: number;
   done: string[];
   plan: { monitor: string; targets: string[] }[];
@@ -124,84 +125,71 @@ export function Cycle() {
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-2.5 w-2.5">
-              {sched?.cycle_active && !c?.stalled && (
-                <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
-              )}
-              <span
-                className={cn(
-                  "h-2.5 w-2.5 rounded-full",
-                  c?.stalled
-                    ? "bg-amber-500"
-                    : sched?.cycle_active
-                      ? "bg-emerald-500"
-                      : "bg-muted-foreground"
-                )}
-              />
-            </span>
-            <div>
-              <p className="text-[15px] font-bold tracking-tight">
-                {statusLabel}
-                {c?.reason && (
-                  <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
-                    {c.reason}
-                  </span>
-                )}
-              </p>
-              <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {c ? `${c.done.length}/${c.total} targets` : "—"}
-                {sched?.cycle_active && c?.current_target
-                  ? ` · now: ${c.current_monitor} → ${c.current_target}`
-                  : ""}
-                {c && c.started_at > 0 ? ` · elapsed ${fmtElapsed(c.started_at)}` : ""}
-                {sched?.cycle_active && (c?.heartbeat_age_sec ?? -1) >= 0
-                  ? ` · beat ${c!.heartbeat_age_sec}s ago`
-                  : ""}
-              </p>
-            </div>
-          </div>
-          <div className="h-2 w-full min-w-[180px] flex-1 overflow-hidden rounded-full bg-muted sm:max-w-[320px] sm:flex-none">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all",
-                c?.stalled ? "bg-amber-500" : "bg-emerald-500"
-              )}
-              style={{
-                width: `${c && c.total > 0 ? Math.min(100, Math.round((c.done.length / c.total) * 100)) : 0}%`,
-              }}
-            />
-          </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-[15px] font-bold tracking-tight">
+            {statusLabel}
+            {c?.reason && (
+              <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
+                {c.reason}
+              </span>
+            )}
+          </p>
+          <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {c ? `${c.done.length}/${c.total} targets` : "—"}
+            {c && c.started_at > 0 ? ` · elapsed ${fmtElapsed(c.started_at)}` : ""}
+            {sched?.cycle_active && (c?.heartbeat_age_sec ?? -1) >= 0
+              ? ` · beat ${c!.heartbeat_age_sec}s ago`
+              : ""}
+          </p>
         </div>
         {(c?.plan.length ?? 0) > 0 && (
-          <div className="mt-4 space-y-2.5">
-            {c!.plan.map((p) => (
-              <div key={p.monitor} className="flex flex-wrap items-center gap-1.5">
-                <span className="w-24 shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {p.monitor}
-                </span>
-                {p.targets.map((t) => {
-                  const isDone = c!.done.includes(t);
-                  const isCur = !!sched?.cycle_active && c!.current_target === t;
-                  return (
-                    <span
-                      key={t}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 font-mono text-[11px]",
-                        isCur
-                          ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
-                          : isDone
-                            ? "border-border bg-muted text-muted-foreground line-through"
-                            : "border-border text-muted-foreground"
-                      )}
-                    >
-                      {isCur ? `▶ ${t}` : isDone ? `✓ ${t}` : t}
+          <div className="mt-4 space-y-4">
+            {c!.plan.map((p) => {
+              const doneHere = p.targets.filter((t) => c!.done.includes(t)).length;
+              const curHere = sched?.cycle_active ? (c!.current_map?.[p.monitor] ?? "") : "";
+              const pct = p.targets.length > 0 ? Math.min(100, Math.round((doneHere / p.targets.length) * 100)) : 0;
+              return (
+                <div key={p.monitor} className="rounded-xl border border-border bg-background p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="w-24 shrink-0 text-[13px] font-bold">{p.monitor}</span>
+                    <div className="h-2 min-w-[120px] flex-1 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-all",
+                          c?.stalled ? "bg-amber-500" : "bg-emerald-500"
+                        )}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {doneHere}/{p.targets.length}
+                      {curHere ? ` · ▶ ${curHere}` : ""}
                     </span>
-                  );
-                })}
-              </div>
-            ))}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {p.targets.map((t) => {
+                      const isDone = c!.done.includes(t);
+                      const isCur = curHere === t;
+                      return (
+                        <span
+                          key={t}
+                          className={cn(
+                            "rounded-full border px-2.5 py-1 font-mono text-[11px]",
+                            isCur
+                              ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
+                              : isDone
+                                ? "border-border bg-muted text-muted-foreground line-through"
+                                : "border-border text-muted-foreground"
+                          )}
+                        >
+                          {isCur ? `▶ ${t}` : isDone ? `✓ ${t}` : t}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
         {c?.stalled && (

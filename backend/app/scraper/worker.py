@@ -202,11 +202,13 @@ async def run_cycle(reason: str) -> str:
 
                 STATUS.current_monitor = mm
                 STATUS.current_target = tt
+                STATUS.current_map[mm] = tt
                 STATUS.heartbeat = time.time()
                 try:
                     return await checker.check_one(mm, tt, _beat)
                 finally:
                     STATUS.heartbeat = time.time()
+                    STATUS.current_map.pop(mm, None)
                     if tt not in STATUS.done:
                         STATUS.done.append(tt)
 
@@ -253,6 +255,7 @@ async def run_cycle(reason: str) -> str:
         STATUS.cycle_active = False
         STATUS.current_monitor = ""
         STATUS.current_target = ""
+        STATUS.current_map = {}
         STATUS.heartbeat = time.time()
 
 

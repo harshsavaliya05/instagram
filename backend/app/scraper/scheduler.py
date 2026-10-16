@@ -65,6 +65,7 @@ class SchedulerStatus:
     cycle_started_at: float = 0.0
     current_monitor: str = ""
     current_target: str = ""
+    current_map: dict = field(default_factory=dict)  # monitor -> target right now
     plan: list = field(default_factory=list)  # [{monitor, targets[]}]
     done: list = field(default_factory=list)  # finished target usernames
     heartbeat: float = 0.0  # last sign of life inside the cycle
