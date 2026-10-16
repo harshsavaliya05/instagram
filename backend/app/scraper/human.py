@@ -13,12 +13,29 @@ _last: dict[str, float] = {}
 
 
 def roll(key: str, lo: float, hi: float) -> float:
-    """Random value in [lo, hi], guaranteed different from the last roll."""
-    v = round(random.uniform(lo, hi), 2)
+    """Random value in [lo, hi], guaranteed different from the last roll.
+
+    The RESULT is verified against the previous value (up to 12 fresh
+    attempts, then a mirrored fallback) — a single blind shift can still
+    land next to the previous value, so shifting without verifying proves
+    nothing. Minimum separation scales with the range.
+    """
+    if hi <= lo:
+        v = round(lo, 2)
+        _last[key] = v
+        return v
+    thr = min(max(0.05, (hi - lo) * 0.05), (hi - lo) / 2.0 or 0.05)
     prev = _last.get(key)
-    if prev is not None and abs(v - prev) < max(0.05, (hi - lo) * 0.01):
-        span = hi - lo
-        v = round(lo + ((v - lo + span * 0.13) % span), 2)
+    v = round(random.uniform(lo, hi), 2)
+    for _ in range(12):
+        if prev is None or abs(v - prev) >= thr:
+            break
+        v = round(random.uniform(lo, hi), 2)
+    else:
+        if prev is not None:
+            up = prev + thr if prev + thr <= hi else None
+            dn = prev - thr if prev - thr >= lo else None
+            v = round(up if up is not None else (dn if dn is not None else (lo + hi) / 2.0), 2)
     _last[key] = v
     return v
 
