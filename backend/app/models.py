@@ -34,6 +34,8 @@ class Target(Base):
     avatar_url: Mapped[str] = mapped_column(Text, default="")
     avatar_hash: Mapped[str] = mapped_column(String(16), default="")  # dhash of last confirmed DP
     avatar_pending: Mapped[str] = mapped_column(String(16), default="")  # dhash seen once, unconfirmed
+    last_post_code: Mapped[str] = mapped_column(String(32), default="")  # anchor: newest known post
+    last_post_at: Mapped[int] = mapped_column(Integer, default=0)  # its real upload time
     monitor: Mapped[str] = mapped_column(String(64), default="Auto assign")
     last_check: Mapped[str] = mapped_column(String(64), default="never")
     last_activity: Mapped[str] = mapped_column(String(255), default="")
@@ -73,6 +75,7 @@ class Detection(Base):
     old_text: Mapped[str] = mapped_column(Text, default="")
     new_text: Mapped[str] = mapped_column(Text, default="")
     detected_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    taken_at: Mapped[int] = mapped_column(Integer, default=0)  # real upload time for post/reel events, else 0
 
 
 class MediaItem(Base):

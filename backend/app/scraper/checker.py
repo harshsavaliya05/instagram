@@ -378,8 +378,17 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         grid_posts = []
         try:
             grid_posts = await page.evaluate("""() => {
-                const anchors = Array.from(document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]'));
-                return anchors.slice(0, 9).map(a => {
+                const bad = (el) => {
+                    let p = el, d = 0;
+                    while (p && d < 8) {
+                        const t = (p.innerText || '').split('\\n')[0] || '';
+                        if (/suggested|explore|recommended/i.test(t)) return true;
+                        p = p.parentElement; d++;
+                    }
+                    return false;
+                };
+                const anchors = Array.from(document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]'));
+                return anchors.filter(a => !bad(a)).slice(0, 9).map(a => {
                     const img = a.querySelector('img');
                     return {
                         link: a.href,
@@ -448,8 +457,19 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             _imgu = str((_cands[0] or {}).get("url") or "")
                         except Exception:
                             _imgu = ""
+                        _own = ""
+                        try:
+                            _u = _o.get("user") or {}
+                            _ow = _o.get("owner") or {}
+                            _own = str(
+                                (_u.get("username") if isinstance(_u, dict) else "")
+                                or ((_ow.get("username") if isinstance(_ow, dict) else ""))
+                                or "").lower()
+                        except Exception:
+                            _own = ""
                         yield {"code": _code, "taken_at": _ts,
                                "caption": _captext[:500], "img": _imgu[:1000],
+                               "owner": _own,
                                "is_reel": ("clips" in _pt) or (_mt == 2)}
                     for _v in _o.values():
                         yield from _walk(_v)
@@ -471,6 +491,39 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                 grid_detail.extend(_walk(_data))
         except Exception:
             pass
+
+        # Owner proof: one shortcode lives on exactly ONE account. The XHR
+        # firehose carries suggested-feed posts from strangers, so an item
+        # counts only with owner == this profile, or (owner unknown) its code
+        # sitting in THIS page's own DOM grid. Everything else is dropped.
+        try:
+            _dom_codes: set[str] = set()
+            _all_anchors = await page.evaluate("""() => {
+                const bad = (el) => {
+                    let p = el, d = 0;
+                    while (p && d < 8) {
+                        const t = (p.innerText || '').split('\\n')[0] || '';
+                        if (/suggested|explore|recommended/i.test(t)) return true;
+                        p = p.parentElement; d++;
+                    }
+                    return false;
+                };
+                const anchors = Array.from(document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]'));
+                return anchors.filter(a => !bad(a)).slice(0, 120).map(a => a.href || '');
+            }""") or []
+            for _h in _all_anchors:
+                _mm = _re.search(r"/(?:p|reel)/([A-Za-z0-9_-]+)", str(_h or ""))
+                if _mm:
+                    _dom_codes.add(_mm.group(1))
+        except Exception:
+            _dom_codes = set()
+        _me = (username or "").strip().lower()
+        _kept: list[dict] = []
+        for _d in grid_detail:
+            _ow = str(_d.get("owner") or "")
+            if _ow == _me or (not _ow and str(_d.get("code") or "") in _dom_codes):
+                _kept.append(_d)
+        grid_detail = _kept
 
         # Exact digits like the profile shows: re-scan after all scrolling.
         exact = await _scan_gql()
@@ -710,6 +763,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     caption=(ev.caption or "")[:1000], link=link,
                     media_url=media_url or "", person=(ev.person or "")[:128],
                     old_text=(ev.old or "")[:1000], new_text=(ev.new or "")[:1000],
+                    taken_at=getattr(ev, "taken_at", 0) or 0,
                 ))
             db.flush()
 
@@ -833,7 +887,24 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                             _watch_start = int((target.created_at or _dtg.now(_tzg.utc)).timestamp())
                         except Exception:
                             _watch_start = 0
+                        # Anchor = last post we ever accepted (code + its time).
+                        # Count-first fast path: same exact count + anchor set =
+                        # grid stays untouched this cycle. Otherwise the anchor
+                        # is the line: only strictly newer timestamps fire.
+                        # Pinned old posts die here by TIME, never by position.
+                        _anchor_at = target.last_post_at or 0
+                        _anchor_code = target.last_post_code or ""
+                        try:
+                            _cur_posts = int(fb.get("exact_posts") or 0) or int(fb.get("posts") or 0)
+                        except Exception:
+                            _cur_posts = 0
+                        if _anchor_at > 0 and _cur_posts > 0 and _cur_posts == (target.posts or 0):
+                            events_list.append("Post count unchanged · grid untouched")
+                            fb = {**fb, "grid_detail": [], "grid_posts": []}
+                        _new_after = max(_anchor_at, _max_ts) if (_anchor_at > 0 or _has_rows) else _watch_start
+                        _top_code, _top_ts = _anchor_code, _anchor_at
                         _detail = fb.get("grid_detail") or []
+                        grid_posts = fb.get("grid_posts") or []
                         _seen_d: set[str] = set()
                         _dedup: list[dict] = []
                         for _d in sorted(_detail, key=lambda d: (d.get("taken_at") or 0)):
@@ -853,7 +924,11 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                             _cap = str(_d.get("caption") or "")
                             _prev_ts = _known_ts.get(_code)
                             if _prev_ts:
+                                if _ts > _top_ts:
+                                    _top_code, _top_ts = _code, _ts
                                 continue  # dated already: nothing to allege
+                            if _ts > _top_ts:
+                                _top_code, _top_ts = _code, _ts
                             if _ts <= 0:
                                 # Undatable sighting: track silently once, never fire.
                                 if _code not in _known_ts:
@@ -865,8 +940,9 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                     ))
                                     _known_ts[_code] = 0
                                 continue
-                            if _ts < _watch_start or (_has_rows and _ts <= _max_ts):
-                                # Old (or predates watch): stamp timing silently.
+                            if _ts < _new_after:
+                                # At or before the anchor: pinned-old or already
+                                # had — stamp timing silently, never an event.
                                 _old_row = db.query(MediaItem).filter_by(
                                     target_id=target.id, shortcode=_code).first()
                                 if _old_row is not None:
@@ -904,6 +980,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                 caption=(_cap or "New post detected on profile grid.")[:2000],
                                 link=_link,
                                 media_url=(_saved or _img)[:1000],
+                                taken_at=_ts,
                             ))
                             _fired += 1
                             events_list.append(f"1 new {'reel' if _is_reel else 'post'} ({_up})")
@@ -970,6 +1047,11 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                 caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
                             ))
                             _known_ts[_code] = 0
+                        # Anchor the newest seen post: next cycle only looks
+                        # past this time. Pinned-old can never resurface.
+                        if _top_ts > (target.last_post_at or 0) and _top_code:
+                            target.last_post_code = _top_code[:32]
+                            target.last_post_at = _top_ts
                     except Exception:
                         pass
 
