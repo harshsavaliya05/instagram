@@ -141,36 +141,43 @@ export function Cycle() {
           </p>
           <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
             {c ? `${c.done.length}/${c.total} targets` : "—"}
-            {c && c.started_at > 0 ? ` · elapsed ${fmtElapsed(c.started_at)}` : ""}
-            {sched?.cycle_active && (c?.heartbeat_age_sec ?? -1) >= 0
-              ? ` · beat ${c!.heartbeat_age_sec}s ago`
-              : ""}
+            {c && c.started_at > 0 ? ` · ${fmtElapsed(c.started_at)} elapsed` : ""}
+            {sched?.cycle_active && (c?.heartbeat_age_sec ?? -1) >= 0 ? ` · beat ${c!.heartbeat_age_sec}s ago` : ""}
           </p>
         </div>
         {(c?.plan.length ?? 0) > 0 && (
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
             {c!.plan.map((p) => {
               const doneHere = p.targets.filter((t) => c!.done.includes(t)).length;
               const curHere = sched?.cycle_active ? (c!.current_map?.[p.monitor] ?? "") : "";
               const pct = p.targets.length > 0 ? Math.min(100, Math.round((doneHere / p.targets.length) * 100)) : 0;
+              const live = !!curHere;
               return (
-                <div key={p.monitor} className="rounded-xl border border-border bg-background p-4">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="w-24 shrink-0 text-[13px] font-bold">{p.monitor}</span>
-                    <div className="h-2 min-w-[120px] flex-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all",
-                          c?.stalled ? "bg-amber-500" : "bg-emerald-500"
-                        )}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {doneHere}/{p.targets.length}
-                      {curHere ? ` · ▶ ${curHere}` : ""}
-                    </span>
+                <div
+                  key={p.monitor}
+                  className={cn(
+                    "rounded-xl border bg-background p-4",
+                    live ? "border-emerald-500/50" : "border-border"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-bold">
+                      {p.monitor}
+                      {live && <span className="ml-2 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">● LIVE</span>}
+                    </p>
+                    <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {doneHere}/{p.targets.length} · {pct}%
+                    </p>
                   </div>
+                  <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn("h-full rounded-full transition-all", c?.stalled ? "bg-amber-500" : "bg-emerald-500")}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  {curHere && (
+                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">▶ {curHere}</p>
+                  )}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     {p.targets.map((t) => {
                       const isDone = c!.done.includes(t);
@@ -198,7 +205,7 @@ export function Cycle() {
           </div>
         )}
         {sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0 && (
-          <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
+          <p className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
             ✓ Monitoring done — next cycle starts in about{" "}
             {Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (random rhythm), not before.
           </p>
