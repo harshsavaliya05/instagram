@@ -177,6 +177,17 @@ async def run_cycle(reason: str) -> str:
         live = [m for m in monitors if m["status"] in ("Live", "Unverified", "Expiring")]
         mapping = S.build_mapping(live)
         mode, interval = S.current_mode(sched)
+        STATUS.cycle_reason = reason
+        STATUS.cycle_started_at = time.time()
+        STATUS.current_monitor = ""
+        STATUS.current_target = ""
+        STATUS.plan = [{"monitor": n, "targets": list(t)} for n, t in mapping.items()]
+        STATUS.done = []
+        STATUS.heartbeat = time.time()
+
+        async def _gap(sec: float) -> None:
+            STATUS.heartbeat = time.time()
+            await asyncio.sleep(sec)
 
         async def one(mname: str, tlist: list[str]) -> tuple[int, str]:
             from .human import pause as _hstag
@@ -184,7 +195,19 @@ async def run_cycle(reason: str) -> str:
             await _hstag("cycle-stagger", 0.0, 45.0)  # stagger starts
             if checker.backoff_active(mname):
                 return 0, "backoff"
-            res = await S.run_monitor_cycle(mname, tlist, sched, interval, check_fn=checker.check_one)
+
+            async def _tracked(mm: str, tt: str):
+                STATUS.current_monitor = mm
+                STATUS.current_target = tt
+                STATUS.heartbeat = time.time()
+                try:
+                    return await checker.check_one(mm, tt)
+                finally:
+                    STATUS.heartbeat = time.time()
+                    if tt not in STATUS.done:
+                        STATUS.done.append(tt)
+
+            res = await S.run_monitor_cycle(mname, tlist, sched, interval, sleep_fn=_gap, check_fn=_tracked)
             # Count real checks only: skip gap lines + skipped/backoff lines.
             n = sum(
                 1 for r in res
@@ -225,6 +248,9 @@ async def run_cycle(reason: str) -> str:
         return f"error: {exc!r}"
     finally:
         STATUS.cycle_active = False
+        STATUS.current_monitor = ""
+        STATUS.current_target = ""
+        STATUS.heartbeat = time.time()
 
 
 async def _tick_loop() -> None:

@@ -60,6 +60,14 @@ class SchedulerStatus:
     last_cycle: str = "never"
     last_result: str = ""
     fixed_fired_today: set[str] = field(default_factory=set)
+    # Live control-panel state: what THIS cycle is doing right now.
+    cycle_reason: str = ""
+    cycle_started_at: float = 0.0
+    current_monitor: str = ""
+    current_target: str = ""
+    plan: list = field(default_factory=list)  # [{monitor, targets[]}]
+    done: list = field(default_factory=list)  # finished target usernames
+    heartbeat: float = 0.0  # last sign of life inside the cycle
 
 
 STATUS = SchedulerStatus()

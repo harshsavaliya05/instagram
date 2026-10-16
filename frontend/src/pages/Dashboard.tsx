@@ -21,7 +21,19 @@ type DashOut = {
 };
 
 type SessionRow = { name: string; status: string; last_check: string; targets: string[] };
-type SchedOut = { running: boolean; paused: boolean; mode: string; interval_min: number; next_run_in_sec: number; last_cycle: string; last_result: string };
+type CycleOut = {
+  reason: string;
+  started_at: number;
+  current_monitor: string;
+  current_target: string;
+  total: number;
+  done: string[];
+  plan: { monitor: string; targets: string[] }[];
+  heartbeat_age_sec: number;
+  stalled: boolean;
+};
+
+type SchedOut = { running: boolean; paused: boolean; cycle_active: boolean; mode: string; interval_min: number; next_run_in_sec: number; last_cycle: string; last_result: string; cycle?: CycleOut };
 type ActRow = { type: string; date: string; detected: string };
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -127,6 +139,23 @@ export function Dashboard() {
     })();
     return () => {
       live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      try {
+        const sc = await api<SchedOut>("/schedule/status");
+        if (live) setSched(sc);
+      } catch {
+        /* keep last */
+      }
+    };
+    const t = setInterval(poll, 5000);
+    return () => {
+      live = false;
+      clearInterval(t);
     };
   }, []);
 
@@ -247,6 +276,100 @@ export function Dashboard() {
           </div>
         </div>
       </div>
+
+      {sched?.cycle && (sched.cycle_active || (sched.cycle.total ?? 0) > 0) && (
+        <div className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="relative flex h-2.5 w-2.5">
+                {sched.cycle_active && !sched.cycle.stalled && (
+                  <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+                )}
+                <span
+                  className={cn(
+                    "h-2.5 w-2.5 rounded-full",
+                    sched.cycle.stalled
+                      ? "bg-amber-500"
+                      : sched.cycle_active
+                        ? "bg-emerald-500"
+                        : "bg-muted-foreground"
+                  )}
+                />
+              </span>
+              <div>
+                <p className="text-[15px] font-bold tracking-tight">
+                  {sched.cycle.stalled
+                    ? "Cycle possibly stalled"
+                    : sched.cycle_active
+                      ? "Cycle running"
+                      : "Last cycle"}
+                  <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
+                    {sched.cycle.reason}
+                  </span>
+                </p>
+                <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {sched.cycle.done.length}/{sched.cycle.total} targets
+                  {sched.cycle_active && sched.cycle.current_target
+                    ? ` · now: ${sched.cycle.current_monitor} → ${sched.cycle.current_target}`
+                    : ""}
+                  {sched.cycle.started_at > 0
+                    ? ` · elapsed ${Math.max(0, Math.round((Date.now() / 1000 - sched.cycle.started_at) / 60))} min`
+                    : ""}
+                  {sched.cycle_active && sched.cycle.heartbeat_age_sec >= 0
+                    ? ` · beat ${sched.cycle.heartbeat_age_sec}s ago`
+                    : ""}
+                </p>
+              </div>
+            </div>
+            <div className="h-2 w-full min-w-[180px] flex-1 overflow-hidden rounded-full bg-muted sm:max-w-[320px] sm:flex-none">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  sched.cycle.stalled ? "bg-amber-500" : "bg-emerald-500"
+                )}
+                style={{
+                  width: `${sched.cycle.total > 0 ? Math.min(100, Math.round((sched.cycle.done.length / sched.cycle.total) * 100)) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+          {sched.cycle.plan.length > 0 && (
+            <div className="mt-4 space-y-2.5">
+              {sched.cycle.plan.map((p) => (
+                <div key={p.monitor} className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-24 shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {p.monitor}
+                  </span>
+                  {p.targets.map((t) => {
+                    const isDone = sched.cycle!.done.includes(t);
+                    const isCur = sched.cycle_active && sched.cycle!.current_target === t;
+                    return (
+                      <span
+                        key={t}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 font-mono text-[11px]",
+                          isCur
+                            ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
+                            : isDone
+                              ? "border-border bg-muted text-muted-foreground line-through"
+                              : "border-border text-muted-foreground"
+                        )}
+                      >
+                        {isCur ? `▶ ${t}` : isDone ? `✓ ${t}` : t}
+                      </span>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+          {sched.cycle.stalled && (
+            <p className="mt-3 text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
+              No sign of life for 25+ minutes inside an active cycle — check backend logs. Nothing was alleged from partial work.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {STATS.map((s) => (

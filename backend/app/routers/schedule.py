@@ -11,9 +11,13 @@ staff = require_roles("super_admin", "manager")
 
 @router.get("/status")
 def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(current_user)):
+    import time as _t
+
     from ..scraper.scheduler import STATUS
     row = db.query(models.Setting).filter_by(key="scraping_paused").first()
     is_paused = row.value.lower() == "true" if row else False
+    total = sum(len(p.get("targets", [])) for p in (STATUS.plan or []))
+    hb_age = int(_t.time() - (STATUS.heartbeat or 0)) if STATUS.cycle_active else -1
     return {
         "running": STATUS.running and not is_paused,
         "paused": is_paused,
@@ -23,6 +27,17 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
         "next_run_in_sec": 0 if is_paused else STATUS.next_run_in_sec,
         "last_cycle": STATUS.last_cycle,
         "last_result": "Scraping paused by admin" if is_paused else STATUS.last_result,
+        "cycle": {
+            "reason": STATUS.cycle_reason,
+            "started_at": STATUS.cycle_started_at,
+            "current_monitor": STATUS.current_monitor,
+            "current_target": STATUS.current_target,
+            "total": total,
+            "done": list(STATUS.done or []),
+            "plan": STATUS.plan or [],
+            "heartbeat_age_sec": hb_age,
+            "stalled": bool(STATUS.cycle_active and hb_age > 1500),
+        },
     }
 
 
