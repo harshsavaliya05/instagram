@@ -48,7 +48,7 @@ from .ig_client import (
 )
 from .scheduler import IST
 
-CHECK_TIMEOUT_SEC = 2700  # slow human scrolls + big lists: one target may take 45 min; never kill real work
+CHECK_TIMEOUT_SEC = 10800  # one target may take up to 3h on huge slow scrolls; never kill real work
 FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 # delete+new pair (net-zero count) can never hide longer than ~1h
 
@@ -665,7 +665,7 @@ async def check_one(monitor_name: str, target_username: str, beat=None) -> str:
             try:
                 _t = _db.query(Target).filter_by(username=target_username.strip().lower()).first()
                 if _t is not None:
-                    _t.last_activity = f"Check timed out after {CHECK_TIMEOUT_SEC // 60}min, retry next cycle"
+                    _t.last_activity = f"Check timed out after {CHECK_TIMEOUT_SEC // 3600}h, retry next cycle"
                     _db.commit()
             finally:
                 _db.close()
