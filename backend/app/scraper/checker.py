@@ -142,7 +142,9 @@ async def _page_fallback(ctx, username: str) -> dict | None:
     import re as _re
 
     page = await ctx.new_page()
+    gql_seen: list = []
     try:
+        page.on("response", lambda r: gql_seen.append(r) if "graphql" in (r.url or "") else None)
         await page.goto(f"{BASE}/{username}/", wait_until="domcontentloaded", timeout=30000)
         await asyncio.sleep(5)
         body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
@@ -315,10 +317,37 @@ async def _page_fallback(ctx, username: str) -> dict | None:
         except Exception:
             pass
 
+        # Exact digits like the profile shows: the page's own GraphQL XHR
+        # carries follower_count/following_count/media_count live (verified:
+        # it ticks between loads). Meta/body text is rounded and cached.
+        exact = {"followers": 0, "following": 0, "posts": 0}
+        try:
+            for resp in gql_seen:
+                try:
+                    txt = await resp.text()
+                except Exception:
+                    continue
+                if "follower_count" not in txt and "following_count" not in txt:
+                    continue
+                for key, field in (("follower_count", "followers"),
+                                   ("following_count", "following"),
+                                   ("media_count", "posts")):
+                    if not exact[field]:
+                        m = _re.search(r'"' + key + r'"\s*:\s*(\d+)', txt)
+                        if m:
+                            exact[field] = int(m.group(1))
+                if all(exact.values()):
+                    break
+        except Exception:
+            pass
+
         return {
             "posts": posts,
             "followers": m_fol.group(1) if m_fol else "—",
             "following": m_fing.group(1) if m_fing else "—",
+            "exact_followers": int(exact.get("followers") or 0),
+            "exact_following": int(exact.get("following") or 0),
+            "exact_posts": int(exact.get("posts") or 0),
             "bio": clean_bio[:500],
             "pic": (pic or "")[:1000],
             "following_list": following_list,
@@ -786,17 +815,23 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     target.last_activity = (
                         "; ".join(events_list[:2]) if events_list else f"Auto page scrape: {fb['followers']} followers"
                     )
-                    # Never clobber API-verified exact digits with rounded
-                    # meta-tag guesses: fallback only fills blanks.
-                    if (target.followers or "—") in ("—", ""):
+                    # Exact page-JSON digits always win (profile truth). Rounded
+                    # meta guesses only fill blanks, never clobber exact.
+                    if fb.get("exact_followers", 0) > 0:
+                        target.followers = str(fb["exact_followers"])
+                    elif (target.followers or "—") in ("—", ""):
                         v = parse_count(fb["followers"])
                         if v >= 0:
                             target.followers = str(v)
-                    if (target.following or "—") in ("—", ""):
+                    if fb.get("exact_following", 0) > 0:
+                        target.following = str(fb["exact_following"])
+                    elif (target.following or "—") in ("—", ""):
                         v = parse_count(fb["following"])
                         if v >= 0:
                             target.following = str(v)
-                    if fb["posts"]:
+                    if fb.get("exact_posts", 0) > 0:
+                        target.posts = fb["exact_posts"]
+                    elif fb["posts"]:
                         target.posts = fb["posts"]
                     if fb.get("bio"):
                         target.bio = fb["bio"][:500]
