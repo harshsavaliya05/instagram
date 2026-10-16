@@ -48,7 +48,7 @@ from .ig_client import (
 )
 from .scheduler import IST
 
-CHECK_TIMEOUT_SEC = 900  # following lists scroll 10-12s/page; room for ~3000
+CHECK_TIMEOUT_SEC = 2700  # slow human scrolls + big lists: one target may take 45 min; never kill real work
 FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 # delete+new pair (net-zero count) can never hide longer than ~1h
 
