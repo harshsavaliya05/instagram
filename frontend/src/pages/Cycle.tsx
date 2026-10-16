@@ -93,7 +93,9 @@ export function Cycle() {
       ? "Possibly stalled"
       : sched?.cycle_active
         ? "Running"
-        : "Idle";
+        : c && c.total > 0
+          ? "Cycle completed"
+          : "Idle";
 
   return (
     <div className="space-y-6">
@@ -106,11 +108,13 @@ export function Cycle() {
         </h1>
         <p className="mt-2 max-w-[68ch] text-[14.5px] text-muted-foreground">
           Live view of what the scraper is doing right now.{" "}
-          {sched && !sched.paused && !sched.cycle_active
-            ? `Next cycle in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · ~${sched.interval_min} min average).`
-            : sched?.paused
-              ? "Scraping is paused by admin. Nothing is being checked."
-              : "Loading schedule…"}
+          {sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0
+            ? `Cycle completed — next starts in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes.`
+            : sched && !sched.paused && !sched.cycle_active
+              ? `Next cycle in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · ~${sched.interval_min} min average).`
+              : sched?.paused
+                ? "Scraping is paused by admin. Nothing is being checked."
+                : "Loading schedule…"}
         </p>
         {loadError && (
           <p className="mt-2 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
