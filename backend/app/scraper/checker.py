@@ -489,6 +489,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             _imgu = str((_cands[0] or {}).get("url") or "")
                         except Exception:
                             _imgu = ""
+                        _pinned = bool(_o.get("timeline_pinned_user_ids"))
                         _own = ""
                         try:
                             _u = _o.get("user") or {}
@@ -501,7 +502,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             _own = ""
                         yield {"code": _code, "taken_at": _ts,
                                "caption": _captext[:500], "img": _imgu[:1000],
-                               "owner": _own,
+                               "owner": _own, "pinned": _pinned,
                                "is_reel": ("clips" in _pt) or (_mt == 2)}
                     for _v in _o.values():
                         yield from _walk(_v)
@@ -1103,8 +1104,14 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                         try:
                             import json as _ajson2
 
+                            # Trail = newest THREE NON-PINNED posts. A pinned
+                            # post sits on top forever, so it can never prove
+                            # coverage — yet a NEW pinned post still fires by
+                            # its timestamp (position never decides).
+                            _pinned_now = {_dd.get("code") for _dd in _dedup if _dd.get("pinned")}
                             _ranked = sorted(
-                                ((c, t) for c, t in _known_ts.items() if t > 0),
+                                ((c, t) for c, t in _known_ts.items()
+                                 if t > 0 and c not in _pinned_now),
                                 key=lambda kv: kv[1], reverse=True,
                             )[:3]
                             if _ranked:
