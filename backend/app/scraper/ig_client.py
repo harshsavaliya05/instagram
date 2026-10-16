@@ -304,7 +304,7 @@ async def fetch_stories(ctx: BrowserContext, user_pk: str) -> list[MediaFresh]:
     return out
 
 
-async def fetch_following(ctx: BrowserContext, user_pk: str) -> list[FollowFresh]:
+async def fetch_following(ctx: BrowserContext, user_pk: str, beat=None) -> list[FollowFresh]:
     if not user_pk.isdigit():
         raise IgError("bad user id")
     # Human opens the list, looks around, then starts scrolling.
@@ -334,5 +334,10 @@ async def fetch_following(ctx: BrowserContext, user_pk: str) -> list[FollowFresh
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break
+        if beat is not None:
+            try:
+                beat()
+            except Exception:
+                pass
         await asyncio.sleep(_human_gap())
     return out

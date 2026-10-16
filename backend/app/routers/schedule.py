@@ -36,7 +36,7 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
             "done": list(STATUS.done or []),
             "plan": STATUS.plan or [],
             "heartbeat_age_sec": hb_age,
-            "stalled": bool(STATUS.cycle_active and hb_age > 1500),
+            "stalled": bool(STATUS.cycle_active and hb_age > 900),
         },
     }
 

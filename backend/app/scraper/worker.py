@@ -197,11 +197,14 @@ async def run_cycle(reason: str) -> str:
                 return 0, "backoff"
 
             async def _tracked(mm: str, tt: str):
+                def _beat() -> None:
+                    STATUS.heartbeat = time.time()
+
                 STATUS.current_monitor = mm
                 STATUS.current_target = tt
                 STATUS.heartbeat = time.time()
                 try:
-                    return await checker.check_one(mm, tt)
+                    return await checker.check_one(mm, tt, _beat)
                 finally:
                     STATUS.heartbeat = time.time()
                     if tt not in STATUS.done:

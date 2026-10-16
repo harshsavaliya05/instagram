@@ -38,27 +38,27 @@ function fmtElapsed(startedAt: number): string {
 const GUIDE: { title: string; body: string }[] = [
   {
     title: "Status",
-    body: "Running means a cycle is actively checking targets right now. Idle means the system is resting between cycles. Paused means scraping was stopped by an admin — nothing is checked until it is resumed. Possibly stalled means a cycle is marked active but has shown no sign of life for 25+ minutes; check the backend logs. Stalled cycles never report partial work as findings.",
+    body: "Running: checking targets now. Idle: resting between cycles. Paused: stopped by admin. Possibly stalled: active but silent 15+ min — check backend logs.",
   },
   {
     title: "Progress",
-    body: "Targets finished out of targets planned for this cycle, for example 5/8. The bar fills as targets complete. A long catch-up cycle (for example after a month offline) can legitimately take hours; the bar is how you watch it move.",
+    body: "Finished out of planned targets this cycle. Long catch-ups can take hours — the bar shows it moving.",
   },
   {
     title: "Now checking",
-    body: "The exact monitor session and target account being scraped at this moment, for example Monitor 02 → iamsuratcitynews. It refreshes every few seconds.",
+    body: "The exact session and account being scraped at this moment. Refreshes every few seconds.",
   },
   {
     title: "Elapsed and last beat",
-    body: "Elapsed is how long the current cycle has been running. Last beat is how many seconds ago the worker last reported progress. A fresh beat with slow progress is normal during deep, human-paced scrolling. A stale beat with an active cycle is what triggers the stalled warning.",
+    body: "Elapsed: how long this cycle runs. Last beat: seconds since the worker last reported. Slow progress with a fresh beat is normal.",
   },
   {
     title: "Target chips",
-    body: "Done targets are struck through, the target being checked pulses green, and grey ones are still queued. Order shuffles every cycle on purpose, so nothing hits Instagram in a predictable pattern.",
+    body: "Done are struck through, the current one pulses green, grey are queued. Order shuffles every cycle.",
   },
   {
     title: "Rhythm",
-    body: "There are no fixed clock times. After each cycle the next wait is rolled fresh around the day or night base interval, never repeating twice in a row. A new cycle never starts before the previous one finishes — if the due time arrives mid-cycle, it is pushed out, never overlapped.",
+    body: "No fixed times. Each wait is rolled fresh around the base interval, never repeating. A cycle never overlaps the previous one.",
   },
 ];
 
@@ -202,7 +202,7 @@ export function Cycle() {
         )}
         {c?.stalled && (
           <p className="mt-3 text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
-            No sign of life for 25+ minutes inside an active cycle — check backend logs. Nothing was alleged from partial work.
+            No sign of life for 15+ minutes inside an active cycle — check backend logs. Nothing was alleged from partial work.
           </p>
         )}
       </div>

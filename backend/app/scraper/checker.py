@@ -134,7 +134,7 @@ async def _probe_login_wall(ctx) -> bool | None:
 
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
-                     anchor_codes: list | None = None) -> dict | None:
+                     anchor_codes: list | None = None, beat=None) -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
 
     Following-list protocol (strict): private accounts are never touched.
@@ -279,10 +279,14 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _fracs = roll_fracs("dlg-landing", 600)
                     _blocks = roll_blocks("dlg-block", 600)
                     _ups = roll_bools("dlg-reread", 600)
-                    following_list = await page.evaluate("""async (expectedCount, pauses, fracs, blocks, ups) => {
+                    # Chunked scroll: 10 rounds per evaluate so Python beats
+                    # between chunks — a 3000-follow list never goes dark.
+                    _CHUNK = """async (args) => {
+                    const {pauses, fracs, blocks, ups, off, rounds} = args;
+                    const at = (arr, k) => arr[(off + k) % arr.length];
                     const dialog = document.querySelector('div[role="dialog"]');
-                    if (!dialog) return [];
-
+                    if (!dialog) return {ok: false, seen: (window.__dlg && window.__dlg.seen) || []};
+                    if (!window.__dlg) window.__dlg = {seen: []};
                     let scrollable = null;
                     const allDivs = Array.from(dialog.querySelectorAll('*'));
                     for (const d of allDivs) {
@@ -301,74 +305,72 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         }
                     }
                     if (!scrollable) scrollable = dialog;
-
-                    const collected = new Set();
-                    let stalledCount = 0;
-
+                    const have = new Set(window.__dlg.seen);
                     const collect = () => {
                         const suggestedEl = Array.from(dialog.querySelectorAll('*')).find(el => {
                             const txt = (el.innerText || '').trim();
                             return txt === 'Suggested for you' || txt === 'Suggestions for you' || txt === 'Suggested';
                         });
-
                         const anchors = Array.from(dialog.querySelectorAll('a'))
                             .filter(a => a.href && a.href.startsWith('https://www.instagram.com/') && !a.href.includes('/explore/') && !a.href.includes('#'));
-
                         for (const a of anchors) {
                             if (suggestedEl && (suggestedEl.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)) {
                                 continue;
                             }
                             const u = a.href.replace('https://www.instagram.com/', '').replace(/\\//g, '').trim().toLowerCase();
                             if (u && !u.includes('?') && !u.includes('direct') && !u.includes('stories')) {
-                                collected.add(u);
+                                have.add(u);
                             }
                         }
                     };
-
                     collect();
-                    let prevSize = collected.size;
-                    const targetCount = expectedCount > 0 ? expectedCount : 2000;
-                    const maxRounds = Math.max(60, Math.ceil(targetCount / 4) + 30);
-
-                    for (let i = 0; i < maxRounds; i++) {
-                        if (expectedCount > 0 && collected.size >= expectedCount) {
-                            break;
-                        }
-
-                        const frac = fracs[i % fracs.length] || 1;
-                        if (ups[i % ups.length]) {
+                    for (let j = 0; j < rounds; j++) {
+                        const frac = fracs[(off + j) % fracs.length] || 1;
+                        if (ups[(off + j) % ups.length]) {
                             scrollable.scrollTop = scrollable.scrollHeight * Math.max(0.1, frac - 0.25);
                         }
                         scrollable.scrollTop = scrollable.scrollHeight * frac;
                         scrollable.dispatchEvent(new Event('scroll', { bubbles: true }));
-
                         const links = dialog.querySelectorAll('a[href*="instagram.com/"]');
                         if (links.length > 0) {
-                            links[links.length - 1].scrollIntoView({ block: blocks[i % blocks.length] || 'end' });
+                            links[links.length - 1].scrollIntoView({ block: blocks[(off + j) % blocks.length] || 'end' });
                         }
-
-                        await new Promise(r => setTimeout(r, (pauses[i % pauses.length] || 5) * 1000));
+                        await new Promise(r => setTimeout(r, (pauses[(off + j) % pauses.length] || 5) * 1000));
                         collect();
-
-                        if (collected.size === prevSize) {
-                            stalledCount++;
-                            await new Promise(r => setTimeout(r, (pauses[(i + 1) % pauses.length] || 5) * 1000));
-                            collect();
-                            if (collected.size === prevSize) {
-                                if (stalledCount >= 12) {
-                                    break;
-                                }
-                            } else {
-                                stalledCount = 0;
-                                prevSize = collected.size;
-                            }
-                        } else {
-                            stalledCount = 0;
-                            prevSize = collected.size;
-                        }
                     }
-                    return Array.from(collected);
-                }""", expected_following, _pauses, _fracs, _blocks, _ups)
+                    window.__dlg.seen = Array.from(have);
+                    return {ok: true, seen: window.__dlg.seen};
+                }"""
+                    _collected: set[str] = set()
+                    _dstall = 0
+                    _dprev = -1
+                    _off = 0
+                    while True:
+                        if beat is not None:
+                            try:
+                                beat()
+                            except Exception:
+                                pass
+                        _res = await page.evaluate(_CHUNK, {
+                            "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
+                            "ups": _ups, "off": _off, "rounds": 10,
+                        })
+                        if not isinstance(_res, dict) or not _res.get("ok"):
+                            break
+                        _collected = {str(x) for x in (_res.get("seen") or []) if x}
+                        _off += 10
+                        if expected_following > 0 and len(_collected) >= expected_following:
+                            break
+                        if len(_collected) <= _dprev:
+                            _dstall += 1
+                            if _dstall >= 8:
+                                break
+                        else:
+                            _dstall = 0
+                        _dprev = len(_collected)
+                        if _off >= 600:
+                            break
+                    following_list = sorted(_collected)
                     await page.keyboard.press("Escape")
             except Exception:
                 pass
@@ -402,7 +404,34 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         except Exception:
             pass
 
-        # Gap-fill scroll: full bakery, not 9 anchors. Slow human descent
+        # Private with zero visible posts: the grid is provably empty, so
+        # the deep scroll and harvest are skipped outright (following is
+        # already gated off for private above). Private WITH posts still
+        # scrolls normally — the monitor may follow them.
+        _vis_posts = 0
+        try:
+            _vis_posts = int((_pre or {}).get("posts") or 0) or int((m_posts.group(1) if m_posts else "0").replace(",", ""))
+        except Exception:
+            _vis_posts = 0
+        _skip_grid = bool(is_private and _vis_posts <= 0)
+        if _skip_grid:
+            grid_detail = []
+            grid_posts = []
+            exact = await _scan_gql()
+            return {
+                "posts": posts,
+                "followers": m_fol.group(1) if m_fol else "—",
+                "following": m_fing.group(1) if m_fing else "—",
+                "exact_followers": int(exact.get("followers") or 0),
+                "exact_following": int(exact.get("following") or 0),
+                "exact_posts": int(exact.get("posts") or 0),
+                "bio": clean_bio[:500],
+                "pic": (pic or "")[:1000],
+                "following_list": following_list,
+                "grid_posts": [],
+                "grid_detail": [],
+                "is_private": is_private,
+            }
         # (random distance, random 3-8s beat, occasional re-read upward) so
         # the grid XHRs deliver every item with its real taken_at. Pinned
         # old posts are filtered later BY TIMING, never by position.
@@ -428,6 +457,11 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             _seen_counts: list[int] = []
             _stall = 0
             for _round in range(_max_rounds):
+                if beat is not None:
+                    try:
+                        beat()
+                    except Exception:
+                        pass
                 _dist = int(_groll("grid-dist", 600.0, 1200.0))
                 await page.evaluate(f"() => window.scrollBy(0, {_dist})")
                 await _gpause("grid-beat", 3.0, 8.0)
@@ -584,10 +618,10 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             pass
 
 
-async def check_one(monitor_name: str, target_username: str) -> str:
+async def check_one(monitor_name: str, target_username: str, beat=None) -> str:
     try:
         return await asyncio.wait_for(
-            _check_inner(monitor_name, target_username), timeout=CHECK_TIMEOUT_SEC
+            _check_inner(monitor_name, target_username, beat), timeout=CHECK_TIMEOUT_SEC
         )
     except asyncio.TimeoutError:
         _note_fail(monitor_name, transient=True)
@@ -693,7 +727,7 @@ async def _avatar_decision(db, target, tuname: str, pic_url: str, ctx) -> tuple[
     return False, old_path, old_path
 
 
-async def _check_inner(monitor_name: str, target_username: str) -> str:
+async def _check_inner(monitor_name: str, target_username: str, beat=None) -> str:
     from ..db import SessionLocal
     from ..models import AppLog, Detection, FollowingLink, MediaItem, Monitor, ProfileCheck, Target
 
@@ -767,7 +801,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
 
             target.status = "private" if fresh.is_private else "active"
             if not fresh.is_private:
-                await _check_feed(db, target, monitor_name, fresh, ctx, events)
+                await _check_feed(db, target, monitor_name, fresh, ctx, events, beat)
             # Exact digits, public AND private: web_profile_info returns real
             # counts even for private accounts. Zero stays "—" for private
             # (hidden) but shows as 0 for public (genuinely empty).
@@ -853,6 +887,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     has_baseline=_has_base,
                     stored_posts=target.posts or 0,
                     anchor_codes=_anchor_codes[:3],
+                    beat=beat,
                 )
             except IgAuthError:
                 raise  # proven dead session: must reach the handler below,
@@ -1319,7 +1354,7 @@ async def _person_pic(ctx, username: str) -> str:
         return ""
 
 
-async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -> None:
+async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, beat=None) -> None:
     """Stories, then posts, then following diff. Appends (event, link, media_url)."""
     from datetime import datetime as _dt
     from datetime import timezone as _tz
@@ -1479,7 +1514,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -
     expected = max(0, fresh.following)
     if active and len(active) != expected and not cooled:
         _park(db)  # following scroll can take minutes: free the connection
-        live = await fetch_following(ctx, fresh.uid)
+        live = await fetch_following(ctx, fresh.uid, beat)
         _park(db)
         if not _following_list_complete(len(live), expected):
             # Incomplete scroll: any diff would be fiction. Save nothing,
@@ -1555,7 +1590,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list) -
         # No baseline yet: fetch, but store it ONLY if complete. Otherwise
         # cool down and retry — a partial first list must never become truth.
         _park(db)
-        live = await fetch_following(ctx, fresh.uid)
+        live = await fetch_following(ctx, fresh.uid, beat)
         _park(db)
         if _following_list_complete(len(live), expected):
             for f in live:  # first complete list is baseline: record, never alert
