@@ -657,6 +657,20 @@ async def check_one(monitor_name: str, target_username: str, beat=None) -> str:
         )
     except asyncio.TimeoutError:
         _note_fail(monitor_name, transient=True)
+        try:
+            from ..db import SessionLocal
+            from ..models import Target
+
+            _db = SessionLocal()
+            try:
+                _t = _db.query(Target).filter_by(username=target_username.strip().lower()).first()
+                if _t is not None:
+                    _t.last_activity = f"Check timed out after {CHECK_TIMEOUT_SEC // 60}min, retry next cycle"
+                    _db.commit()
+            finally:
+                _db.close()
+        except Exception:
+            pass
         return f"{target_username}: timeout after {CHECK_TIMEOUT_SEC}s"
     except Exception as exc:  # noqa: BLE001 — scheduler must never crash
         _note_fail(monitor_name, transient=True)
@@ -1219,9 +1233,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
 
                         if not _following_list_complete(len(fresh_following), total_fing):
                             # Partial scroll: fiction risk. Save nothing, fire
-                            # nothing, cool down, retry next cycle.
+                            # nothing, cool down, retry next cycle. The reason
+                            # is recorded so the admin always knows WHY.
                             _follow_cooldown_until[target.id] = time.time() + 3600
                             _follow_suspect.pop(target.id, None)
+                            events_list.append(
+                                f"Following list incomplete ({len(fresh_following)}/{total_fing or '?'}), retry next cycle"
+                            )
                         else:
                             fresh_users: dict[str, str] = {}
                             for u in fresh_following:
@@ -1231,6 +1249,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 # First complete list ever: baseline only.
                                 for k, u in fresh_users.items():
                                     db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
+                                events_list.append(f"Following baseline: {len(fresh_users)} tracked")
                             else:
                                 prev_map = {l.followed_username.lower(): l for l in active_links}
                                 gone = [l for k, l in prev_map.items() if k not in fresh_users]
@@ -1560,9 +1579,12 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
         _park(db)
         if not _following_list_complete(len(live), expected):
             # Incomplete scroll: any diff would be fiction. Save nothing,
-            # fire nothing, try again later.
+            # fire nothing, try again later. Reason recorded for the admin.
             _follow_cooldown_until[tid] = time.time() + 3600
             _follow_suspect.pop(tid, None)
+            target.last_activity = (
+                f"Following list incomplete ({len(live)}/{expected or '?'}), retry next cycle"
+            )
         else:
             prev_users = {l.followed_username.lower(): l.followed_username for l in active}
             prev_pic = {l.followed_username.lower(): (l.pic_url or "") for l in active}
