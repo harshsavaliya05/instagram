@@ -65,13 +65,12 @@ _follow_nodiff: dict[int, int] = {}
 # restart the proof simply takes one extra cycle).
 _follow_suspect: dict[int, set[str]] = {}
 MASS_REMOVE_MIN = 6
-# Complete list = scrolled to the end AND length within 2 of the expected
-# profile count. Anything less is discarded: no baseline, no events, ever.
-FOLLOW_COMPLETE_TOLERANCE = 2
-
-
+# Complete list = scrolled to the very end AND length reaching the real
+# profile count. Expected must be a genuine count (>0): with no count there
+# is no verdict — never baseline, never fire, ever. Zero tolerance: even one
+# missing user invents an unfollow, so a short list is always discarded.
 def _following_list_complete(fetched_len: int, expected: int) -> bool:
-    return fetched_len > 0 and fetched_len >= max(0, expected - FOLLOW_COMPLETE_TOLERANCE)
+    return expected > 0 and fetched_len >= expected
 
 
 def backoff_active(monitor_name: str) -> bool:
@@ -192,10 +191,38 @@ async def _page_fallback(ctx, username: str) -> dict | None:
         except Exception:
             posts = 0
         expected_following = 0
+        async def _scan_gql() -> dict:
+            found = {"followers": 0, "following": 0, "posts": 0}
+            try:
+                for resp in gql_seen:
+                    try:
+                        txt = await resp.text()
+                    except Exception:
+                        continue
+                    if "follower_count" not in txt and "following_count" not in txt:
+                        continue
+                    for key, field in (("follower_count", "followers"),
+                                       ("following_count", "following"),
+                                       ("media_count", "posts")):
+                        if not found[field]:
+                            m = _re.search(r'"' + key + r'"\s*:\s*(\d+)', txt)
+                            if m:
+                                found[field] = int(m.group(1))
+                    if all(found.values()):
+                        break
+            except Exception:
+                pass
+            return found
+
+        # Exact profile counts first: the scroll target must be the real
+        # number off the page's own GraphQL, never a rounded meta guess.
+        _pre = await _scan_gql()
         try:
             expected_following = int((m_fing.group(1) if m_fing else "0").replace(",", ""))
         except Exception:
             expected_following = 0
+        if _pre.get("following", 0) > 0:
+            expected_following = _pre["following"]
 
         following_list: list[str] = []
         try:
@@ -317,29 +344,8 @@ async def _page_fallback(ctx, username: str) -> dict | None:
         except Exception:
             pass
 
-        # Exact digits like the profile shows: the page's own GraphQL XHR
-        # carries follower_count/following_count/media_count live (verified:
-        # it ticks between loads). Meta/body text is rounded and cached.
-        exact = {"followers": 0, "following": 0, "posts": 0}
-        try:
-            for resp in gql_seen:
-                try:
-                    txt = await resp.text()
-                except Exception:
-                    continue
-                if "follower_count" not in txt and "following_count" not in txt:
-                    continue
-                for key, field in (("follower_count", "followers"),
-                                   ("following_count", "following"),
-                                   ("media_count", "posts")):
-                    if not exact[field]:
-                        m = _re.search(r'"' + key + r'"\s*:\s*(\d+)', txt)
-                        if m:
-                            exact[field] = int(m.group(1))
-                if all(exact.values()):
-                    break
-        except Exception:
-            pass
+        # Exact digits like the profile shows: re-scan after all scrolling.
+        exact = await _scan_gql()
 
         return {
             "posts": posts,
@@ -743,8 +749,14 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     if fresh_following:
                         last_links = db.query(FollowingLink).filter_by(target_id=target.id).all()
                         active_links = [l for l in last_links if not l.removed]
+                        # Expected = exact page count first, rounded meta parsed
+                        # second. Unknown (0) = no verdict possible, ever.
                         try:
-                            total_fing = int(str(fb.get("following") or "0").replace(",", ""))
+                            total_fing = int(fb.get("exact_following") or 0)
+                            if total_fing <= 0:
+                                total_fing = parse_count(str(fb.get("following") or ""))
+                                if total_fing < 0:
+                                    total_fing = 0
                         except Exception:
                             total_fing = 0
 
