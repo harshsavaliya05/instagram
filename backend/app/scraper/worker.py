@@ -230,11 +230,28 @@ async def run_cycle(reason: str) -> str:
                 return 0, "skipped (no login?)"
             return 0, "no targets"
 
-        results = await asyncio.gather(*(one(n, t) for n, t in mapping.items()))
+        # SEQUENTIAL monitors, never parallel: two sessions from one IP
+        # hitting Instagram in the same second is a correlation flag. One
+        # monitor finishes fully, a random 5-15 min human gap, then the next.
+        # Order shuffles every cycle. Slower, far safer.
+        import random as _srand
+
+        from .human import pause as _mgap
+
+        _order = list(mapping.items())
+        _srand.shuffle(_order)
+        results: list[tuple[int, str]] = []
+        _rnames: list[str] = []
+        for _i, (_n, _t) in enumerate(_order):
+            results.append(await one(_n, _t))
+            _rnames.append(_n)
+            STATUS.heartbeat = time.time()
+            if _i < len(_order) - 1:
+                await _mgap("monitor-gap", 5 * 60.0, 15 * 60.0)
         total = sum(c for c, _ in results)
         stamp = datetime.now(IST).strftime("%d %b %H:%M")
         STATUS.last_cycle = stamp
-        checked_names = [n for (n, _), (c, _) in zip(mapping.items(), results) if c > 0]
+        checked_names = [n for n, (c, _) in zip(_rnames, results) if c > 0]
         reasons = sorted({r for _, r in results if r})
         STATUS.last_result = f"{reason}: {len(mapping)} sessions, {total} targets"
         msg = f"Cycle finished · {len(mapping)} sessions · {total} targets ({reason})"
