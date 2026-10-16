@@ -88,15 +88,18 @@ export function Cycle() {
   }, []);
 
   const c = sched?.cycle;
-  const statusLabel = sched?.paused
-    ? "Paused"
-    : c?.stalled
-      ? "Possibly stalled"
-      : sched?.cycle_active
-        ? "Running"
-        : c && c.total > 0
-          ? "Cycle completed"
-          : "Idle";
+  const finishing = !!sched?.paused && !!sched?.cycle_active;
+  const statusLabel = finishing
+    ? "Paused — finishing current cycle"
+    : sched?.paused
+      ? "Paused"
+      : c?.stalled
+        ? "Possibly stalled"
+        : sched?.cycle_active
+          ? "Running"
+          : c && c.total > 0
+            ? "Cycle completed"
+            : "Idle";
 
   return (
     <div className="space-y-6">
@@ -109,8 +112,10 @@ export function Cycle() {
         </h1>
         <p className="mt-2 max-w-[68ch] text-[14.5px] text-muted-foreground">
           Live view of what the scraper is doing right now.{" "}
-          {sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0
-            ? `Cycle completed — next starts in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes.`
+          {finishing
+            ? "Paused by admin — the running cycle finishes honestly, then no new cycles start."
+            : sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0
+              ? `Cycle completed — next starts in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes.`
             : sched && !sched.paused && !sched.cycle_active
               ? `Next cycle in about ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · ~${sched.interval_min} min average).`
               : sched?.paused
