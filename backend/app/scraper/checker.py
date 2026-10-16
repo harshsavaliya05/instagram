@@ -133,7 +133,8 @@ async def _probe_login_wall(ctx) -> bool | None:
 
 
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
-                     has_baseline: bool = False, stored_posts: int = 0) -> dict | None:
+                     has_baseline: bool = False, stored_posts: int = 0,
+                     anchor_codes: list | None = None) -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
 
     Following-list protocol (strict): private accounts are never touched.
@@ -418,8 +419,12 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _need_new = _exact_pre - stored_posts
             except Exception:
                 _need_new = 0
+            # Coverage proof: keep scrolling until ALL THREE anchor posts
+            # show in the DOM (new pinned on top and old pinned later both
+            # resolve by this — the line is known territory, not a number).
+            _anchors = [str(c or "") for c in (anchor_codes or []) if c]
             _want_anchors = _need_new + 40 if _need_new > 0 else 0
-            _max_rounds = 60 if _need_new > 0 else 30
+            _max_rounds = 60 if (_need_new > 0 or _anchors) else 30
             _seen_counts: list[int] = []
             _stall = 0
             for _round in range(_max_rounds):
@@ -431,6 +436,18 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         f"() => window.scrollBy(0, -{int(_groll('grid-up-dist', 150.0, 400.0))})"
                     )
                     await _gpause("grid-reread", 3.0, 6.0)
+                if _anchors and _round % 2 == 1:
+                    try:
+                        _found = await page.evaluate(
+                            """(codes) => codes.filter(c => document.querySelector(
+                                'main a[href*="/p/' + c + '"], main a[href*="/reel/' + c + '"]'
+                            )).length""",
+                            _anchors,
+                        )
+                        if int(_found or 0) >= len(_anchors):
+                            break  # all three anchors in sight: line reached
+                    except Exception:
+                        pass
                 _n = await page.evaluate(
                     """() => document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]').length"""
                 )
@@ -818,11 +835,23 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
             try:
                 _stored_fing = parse_count(target.following or "")
                 _has_base = db.query(FollowingLink).filter_by(target_id=target.id).count() > 0
+                _anchor_codes: list[str] = []
+                try:
+                    import json as _ajson
+
+                    if target.last_post_code:
+                        _anchor_codes.append(str(target.last_post_code))
+                    for _tc, _tt in (_ajson.loads(target.anchor_trail or "[]") or []):
+                        if _tc:
+                            _anchor_codes.append(str(_tc))
+                except Exception:
+                    pass
                 fb = await _page_fallback(
                     ctx, tuname,
                     stored_following=_stored_fing if _stored_fing >= 0 else 0,
                     has_baseline=_has_base,
                     stored_posts=target.posts or 0,
+                    anchor_codes=_anchor_codes[:3],
                 )
             except IgAuthError:
                 raise  # proven dead session: must reach the handler below,
@@ -1065,11 +1094,26 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                 caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
                             ))
                             _known_ts[_code] = 0
-                        # Anchor the newest seen post: next cycle only looks
-                        # past this time. Pinned-old can never resurface.
+                        # Anchor the newest THREE seen posts: next cycle scrolls
+                        # until all three are in sight. Pinned-old (and old
+                        # pinned later) can never resurface past this line.
                         if _top_ts > (target.last_post_at or 0) and _top_code:
                             target.last_post_code = _top_code[:32]
                             target.last_post_at = _top_ts
+                        try:
+                            import json as _ajson2
+
+                            _ranked = sorted(
+                                ((c, t) for c, t in _known_ts.items() if t > 0),
+                                key=lambda kv: kv[1], reverse=True,
+                            )[:3]
+                            if _ranked:
+                                target.last_post_code = _ranked[0][0][:32]
+                                target.last_post_at = _ranked[0][1]
+                                target.anchor_trail = _ajson2.dumps(
+                                    [[c[:32], t] for c, t in _ranked[1:3]])
+                        except Exception:
+                            pass
                         # Reconcile: count said N new, we fired M. Fewer means
                         # the scroll didn't reach — keep the OLD stored count
                         # so next cycle retries instead of missing them forever.

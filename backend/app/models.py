@@ -36,6 +36,7 @@ class Target(Base):
     avatar_pending: Mapped[str] = mapped_column(String(16), default="")  # dhash seen once, unconfirmed
     last_post_code: Mapped[str] = mapped_column(String(32), default="")  # anchor: newest known post
     last_post_at: Mapped[int] = mapped_column(Integer, default=0)  # its real upload time
+    anchor_trail: Mapped[str] = mapped_column(Text, default="[]")  # JSON [[code, ts], ...] previous two
     monitor: Mapped[str] = mapped_column(String(64), default="Auto assign")
     last_check: Mapped[str] = mapped_column(String(64), default="never")
     last_activity: Mapped[str] = mapped_column(String(255), default="")
