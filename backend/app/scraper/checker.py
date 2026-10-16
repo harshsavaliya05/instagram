@@ -133,7 +133,7 @@ async def _probe_login_wall(ctx) -> bool | None:
 
 
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
-                     has_baseline: bool = False) -> dict | None:
+                     has_baseline: bool = False, stored_posts: int = 0) -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
 
     Following-list protocol (strict): private accounts are never touched.
@@ -405,12 +405,24 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         # (random distance, random 3-8s beat, occasional re-read upward) so
         # the grid XHRs deliver every item with its real taken_at. Pinned
         # old posts are filtered later BY TIMING, never by position.
+        # Depth-aware: the count-diff tells how many new posts to expect —
+        # scroll until they ALL load. No early surrender on stalls; a slow
+        # network just means slower scrolls, never a partial harvest.
         try:
             from .human import pause as _gpause, roll as _groll
 
+            _need_new = 0
+            try:
+                _exact_pre = int((_pre or {}).get("posts") or 0)
+                if stored_posts > 0 and _exact_pre > stored_posts:
+                    _need_new = _exact_pre - stored_posts
+            except Exception:
+                _need_new = 0
+            _want_anchors = _need_new + 40 if _need_new > 0 else 0
+            _max_rounds = 60 if _need_new > 0 else 30
             _seen_counts: list[int] = []
             _stall = 0
-            for _round in range(25):
+            for _round in range(_max_rounds):
                 _dist = int(_groll("grid-dist", 600.0, 1200.0))
                 await page.evaluate(f"() => window.scrollBy(0, {_dist})")
                 await _gpause("grid-beat", 3.0, 8.0)
@@ -420,15 +432,18 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     )
                     await _gpause("grid-reread", 3.0, 6.0)
                 _n = await page.evaluate(
-                    """() => document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]').length"""
+                    """() => document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]').length"""
                 )
                 _seen_counts.append(int(_n or 0))
+                if _want_anchors > 0 and _seen_counts[-1] >= _want_anchors:
+                    break  # every expected post (plus margin) is loaded
                 if len(_seen_counts) >= 4 and _seen_counts[-1] <= max(_seen_counts[:-1]):
                     _stall += 1
-                    if _stall >= 3:
+                    if _stall >= 8:
                         break
                 else:
                     _stall = 0
+            await _gpause("grid-settle", 8.0, 12.0)  # let the last XHR land
         except Exception:
             pass
 
@@ -807,6 +822,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                     ctx, tuname,
                     stored_following=_stored_fing if _stored_fing >= 0 else 0,
                     has_baseline=_has_base,
+                    stored_posts=target.posts or 0,
                 )
             except IgAuthError:
                 raise  # proven dead session: must reach the handler below,
@@ -903,6 +919,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                             fb = {**fb, "grid_detail": [], "grid_posts": []}
                         _new_after = max(_anchor_at, _max_ts) if (_anchor_at > 0 or _has_rows) else _watch_start
                         _top_code, _top_ts = _anchor_code, _anchor_at
+                        _hold_posts = False  # set when grid came up short: retry, don't advance count
                         _detail = fb.get("grid_detail") or []
                         grid_posts = fb.get("grid_posts") or []
                         _seen_d: set[str] = set()
@@ -1040,6 +1057,7 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                                     media_url=(_saved or _img)[:1000],
                                 ))
                                 events_list.append(f"1 new {'reel' if _is_reel else 'post'} (spotted)")
+                                _fired += 1
                             db.add(MediaItem(
                                 target_id=target.id, media_pk=f"code_{_code}",
                                 kind="reel" if _is_reel else "post",
@@ -1052,6 +1070,13 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                         if _top_ts > (target.last_post_at or 0) and _top_code:
                             target.last_post_code = _top_code[:32]
                             target.last_post_at = _top_ts
+                        # Reconcile: count said N new, we fired M. Fewer means
+                        # the scroll didn't reach — keep the OLD stored count
+                        # so next cycle retries instead of missing them forever.
+                        _diff = _cur_posts - (target.posts or 0) if (_anchor_at > 0 and _cur_posts > 0) else 0
+                        if _diff > 0 and _fired < _diff:
+                            _hold_posts = True  # count stays: next cycle retries the rest
+                            events_list.append(f"Partial grid: {_fired}/{_diff} new captured, rest next cycle")
                     except Exception:
                         pass
 
@@ -1155,9 +1180,9 @@ async def _check_inner(monitor_name: str, target_username: str) -> str:
                         v = parse_count(fb["following"])
                         if v >= 0:
                             target.following = str(v)
-                    if fb.get("exact_posts", 0) > 0:
+                    if fb.get("exact_posts", 0) > 0 and not _hold_posts:
                         target.posts = fb["exact_posts"]
-                    elif fb["posts"]:
+                    elif fb["posts"] and not _hold_posts:
                         target.posts = fb["posts"]
                     if fb.get("bio"):
                         target.bio = fb["bio"][:500]
