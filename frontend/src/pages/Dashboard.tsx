@@ -58,29 +58,42 @@ const CHART_H = 230;
 const PAD_X = 34;
 const PAD_TOP = 18;
 const PAD_BOTTOM = 30;
-const CHART_MAX = 12;
+
+/** Dynamic, nice rounded ceil that always has headroom above the data. */
+function chartMax(week: WeekDay[]) {
+  const maxVal = Math.max(
+    1,
+    ...week.flatMap((w) => [w.posts, w.stories, w.reels])
+  );
+  const q = Math.ceil((maxVal * 1.15) / 4);
+  return Math.max(4, q * 4);
+}
 
 function xPos(i: number, n: number) {
   return PAD_X + (i * (CHART_W - PAD_X * 2)) / (n - 1);
 }
 
-function yPos(v: number) {
-  return PAD_TOP + (1 - v / CHART_MAX) * (CHART_H - PAD_TOP - PAD_BOTTOM);
+function yPos(v: number, max: number) {
+  const h = CHART_H - PAD_TOP - PAD_BOTTOM;
+  return PAD_TOP + (1 - Math.min(v, max) / max) * h;
 }
 
-function smoothLine(week: WeekDay[], key: "posts" | "stories" | "reels") {
-  const pts = week.map((w, i) => [xPos(i, week.length), yPos(w[key])] as const);
+/** Smooth line whose control points never overshoot the segment's endpoints. */
+function smoothLine(week: WeekDay[], key: "posts" | "stories" | "reels", max: number) {
+  const pts = week.map((w, i) => [xPos(i, week.length), yPos(w[key], max)] as const);
   let d = `M ${pts[0][0]},${pts[0][1]}`;
   for (let i = 0; i < pts.length - 1; i++) {
-    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-    d += ` C ${mx},${pts[i][1]} ${mx},${pts[i + 1][1]} ${pts[i + 1][0]},${pts[i + 1][1]}`;
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    const mx = (x0 + x1) / 2;
+    d += ` C ${mx},${y0} ${mx},${y1} ${x1},${y1}`;
   }
   return d;
 }
 
-function areaFill(week: WeekDay[], key: "posts" | "stories" | "reels") {
+function areaFill(week: WeekDay[], key: "posts" | "stories" | "reels", max: number) {
   const base = CHART_H - PAD_BOTTOM;
-  return `${smoothLine(week, key)} L ${xPos(week.length - 1, week.length)},${base} L ${xPos(0, week.length)},${base} Z`;
+  return `${smoothLine(week, key, max)} L ${xPos(week.length - 1, week.length)},${base} L ${xPos(0, week.length)},${base} Z`;
 }
 
 export function Dashboard() {
@@ -223,6 +236,8 @@ export function Dashboard() {
   const totalPosts = WEEK.reduce((a, w) => a + w.posts, 0);
   const totalStories = WEEK.reduce((a, w) => a + w.stories, 0);
   const totalReels = WEEK.reduce((a, w) => a + w.reels, 0);
+  const YMAX = chartMax(WEEK);
+  const yTicks = [0, YMAX / 4, YMAX / 2, (YMAX * 3) / 4, YMAX];
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
@@ -334,33 +349,33 @@ export function Dashboard() {
           >
             <defs>
               <linearGradient id="flowPosts" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#a1a1aa" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#a1a1aa" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#a1a1aa" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#a1a1aa" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="flowStories" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#d17711" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#d17711" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#d17711" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#d17711" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="flowReels" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.01" />
               </linearGradient>
             </defs>
 
-            {[0, 3, 6, 9, 12].map((g) => (
+            {yTicks.map((g) => (
               <g key={g}>
                 <line
                   x1={PAD_X}
                   x2={CHART_W - PAD_X}
-                  y1={yPos(g)}
-                  y2={yPos(g)}
+                  y1={yPos(g, YMAX)}
+                  y2={yPos(g, YMAX)}
                   className="stroke-border"
                   strokeDasharray="3 5"
                   strokeWidth="1"
                 />
                 <text
                   x={PAD_X - 8}
-                  y={yPos(g) + 4}
+                  y={yPos(g, YMAX) + 4}
                   textAnchor="end"
                   fontSize="10"
                   className="fill-muted-foreground"
@@ -370,25 +385,25 @@ export function Dashboard() {
               </g>
             ))}
 
-            <path d={areaFill(WEEK, "stories")} fill="url(#flowStories)" />
-            <path d={areaFill(WEEK, "posts")} fill="url(#flowPosts)" />
-            <path d={areaFill(WEEK, "reels")} fill="url(#flowReels)" />
+            <path d={areaFill(WEEK, "stories", YMAX)} fill="url(#flowStories)" />
+            <path d={areaFill(WEEK, "posts", YMAX)} fill="url(#flowPosts)" />
+            <path d={areaFill(WEEK, "reels", YMAX)} fill="url(#flowReels)" />
             <path
-              d={smoothLine(WEEK, "reels")}
+              d={smoothLine(WEEK, "reels", YMAX)}
               fill="none"
               stroke="#8b5cf6"
               strokeWidth="2.5"
               strokeLinecap="round"
             />
             <path
-              d={smoothLine(WEEK, "stories")}
+              d={smoothLine(WEEK, "stories", YMAX)}
               fill="none"
               stroke="#d17711"
               strokeWidth="2.5"
               strokeLinecap="round"
             />
             <path
-              d={smoothLine(WEEK, "posts")}
+              d={smoothLine(WEEK, "posts", YMAX)}
               fill="none"
               stroke="currentColor"
               className="text-foreground"
@@ -400,7 +415,7 @@ export function Dashboard() {
               <g key={w.day}>
                 <circle
                   cx={xPos(i, WEEK.length)}
-                  cy={yPos(w.posts)}
+                  cy={yPos(w.posts, YMAX)}
                   r="4"
                   fill="currentColor"
                   className="text-foreground"
@@ -409,7 +424,7 @@ export function Dashboard() {
                 />
                 <circle
                   cx={xPos(i, WEEK.length)}
-                  cy={yPos(w.stories)}
+                  cy={yPos(w.stories, YMAX)}
                   r="4"
                   fill="#d17711"
                   stroke="hsl(var(--card))"
@@ -417,7 +432,7 @@ export function Dashboard() {
                 />
                 <circle
                   cx={xPos(i, WEEK.length)}
-                  cy={yPos(w.reels)}
+                  cy={yPos(w.reels, YMAX)}
                   r="3"
                   fill="#8b5cf6"
                   stroke="hsl(var(--card))"
