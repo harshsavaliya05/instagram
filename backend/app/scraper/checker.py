@@ -536,6 +536,10 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         )
 
         following_list: list[str] = []
+        # Function-scope flag: the return dict below always reports it, so it
+        # MUST exist even when the dialog never opened (a missing init here
+        # crashed every fallback check with UnboundLocalError).
+        _stalled = False
         pause_state = {"last": 0.0}
         if not need_list:
             pass  # count unchanged: list stays untouched this cycle

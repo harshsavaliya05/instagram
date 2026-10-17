@@ -124,6 +124,8 @@ def _db_snapshot() -> tuple[list[dict], list[str]]:
 
         need_long: set[str] = set()
         for t in all_targets:
+            if t.status in ("private", "not_found"):
+                continue  # following list is never visible for these
             if db.query(FollowingLink).filter_by(target_id=t.id).first():
                 continue
             digits = "".join(ch for ch in str(t.following or "") if ch.isdigit())
@@ -139,6 +141,7 @@ def _db_snapshot() -> tuple[list[dict], list[str]]:
             entry["targets"] = sorted(
                 entry["targets"], key=lambda u: (u in need_long, u)
             )
+            entry["long"] = [u for u in entry["targets"] if u in need_long]
         out = sorted(by_name.values(), key=lambda e: e["name"])
         # Keep monitors that currently have no targets (the inner join drops
         # them) so the session count in /schedule/status stays truthful.
@@ -190,6 +193,10 @@ async def run_cycle(reason: str) -> str:
         monitors, _ = await asyncio.to_thread(_db_snapshot)
         live = [m for m in monitors if m["status"] in ("Live", "Unverified", "Expiring")]
         mapping = S.build_mapping(live)
+        # Long first-baseline harvests (a huge following list, no baseline yet)
+        # are pinned to the END of their monitor's round, so the 20-40 min of
+        # human scrolling can never delay the other accounts' checks.
+        long_last = {m["name"]: list(m.get("long", [])) for m in live}
         mode, interval = S.current_mode(sched)
         STATUS.cycle_reason = reason
         STATUS.cycle_started_at = time.time()
@@ -277,7 +284,11 @@ async def run_cycle(reason: str) -> str:
                     if tt not in STATUS.done:
                         STATUS.done.append(tt)
 
-            res = await S.run_monitor_cycle(mname, tlist, sched, interval, sleep_fn=_gap, check_fn=_tracked)
+            res = await S.run_monitor_cycle(
+                mname, tlist, sched, interval,
+                sleep_fn=_gap, check_fn=_tracked,
+                pin_last=long_last.get(mname, []),
+            )
             # Count real checks only: skip gap lines + skipped/backoff lines.
             n = sum(
                 1 for r in res

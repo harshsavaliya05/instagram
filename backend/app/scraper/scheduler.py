@@ -183,11 +183,21 @@ async def run_monitor_cycle(
     dry_run: bool = False,
     sleep_fn=asyncio.sleep,
     check_fn=check_target,
+    pin_last: list[str] | None = None,
 ) -> list[str]:
-    """Check one monitor's (max 5) targets sequentially with budget-fit gaps."""
+    """Check one monitor's (max 5) targets sequentially with budget-fit gaps.
+
+    `pin_last` lists targets that must run at the END of the round (a first
+    baseline of a huge following list scrolls for 20-40 min; keeping it last
+    means the other accounts are always checked first).
+    """
     results: list[str] = []
     order = targets[:5]
-    random.shuffle(order)
+    pinned = set(pin_last or ())
+    tail = [t for t in order if t in pinned]
+    head = [t for t in order if t not in pinned]
+    random.shuffle(head)
+    order = head + tail
     # Reserve ~1 min per check + 1 min safety so gaps compress to fit.
     budget = max(0.0, float(interval_min) - len(order) * 1.0 - 1.0)
     per_target_budget = budget / max(1, len(order))
