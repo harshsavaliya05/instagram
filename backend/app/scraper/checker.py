@@ -92,6 +92,7 @@ def _progress_beat(beat, monitor_name: str, target_username: str, expected: int)
                 "fetched": int(fetched),
                 "expected": int(expected or 0),
             }
+            STATUS.phase_detail[monitor_name] = f"following list {int(fetched)}/{int(expected or 0)}"
         except Exception:
             pass
     return wrapped
@@ -101,11 +102,37 @@ def _set_phase(monitor_name: str, name: str) -> None:
     """Broadcast this monitor's check stage so the Cycle page can label the
     wait: profile → posts → following. Never raises — purely informational."""
     try:
+        import time as _t
+
         from .scheduler import STATUS
         STATUS.phases[monitor_name] = name
+        STATUS.phase_since[monitor_name] = _t.time()
+        STATUS.phase_detail[monitor_name] = ""
         STATUS.phase = name
     except Exception:
         pass
+
+
+def _set_detail(monitor_name: str, text: str) -> None:
+    """Live digits for the current stage, e.g. 'posts scanned 139'."""
+    try:
+        from .scheduler import STATUS
+        STATUS.phase_detail[monitor_name] = text
+    except Exception:
+        pass
+
+
+def _short(n) -> str:
+    """12345 -> 12.3k, 1200000 -> 1.2m — dashboard-style readout."""
+    try:
+        n = int(n)
+    except Exception:
+        return "—"
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}m".replace(".0m", "m")
+    if n >= 10_000:
+        return f"{n / 1_000:.1f}k".replace(".0k", "k")
+    return f"{n:,}"
 
 
 def _baseline_acceptable(fetched_len: int, expected: int) -> bool:
@@ -867,6 +894,11 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                 return _mark_missing(db, target, monitor, monitor_name, tuname)
             if not fresh.uid:
                 return f"{tuname}: empty profile response"
+            _set_detail(
+                monitor_name,
+                f"followers {_short(fresh.followers)} · following {_short(fresh.following)}"
+                f" · posts {_short(fresh.media_count)}",
+            )
             events: list[tuple[Event, str, str]] = []  # (event, link, media_url)
 
             prev_row = (
@@ -1493,6 +1525,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
         except Exception:
             pass
     stories = await fetch_stories(ctx, fresh.uid)
+    _set_detail(monitor_name, f"stories {len(stories)} · now scanning posts…")
     story_prev = {k: v for k, v in prev.items() if v["kind"] == "story"}
     story_baseline = db.query(ProfileCheck).filter_by(target_id=target.id).count() == 0 and not story_prev
     story_ev, story_up, story_missing, pruned = media_events(story_prev, stories, story_baseline, now_epoch)
@@ -1529,12 +1562,17 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
         or skips >= FEED_SWEEP_EVERY - 1
     )
     anchor = set(feed_prev.keys()) or None
+
+    def _feed_progress(scanned: int) -> None:
+        _set_detail(monitor_name, f"posts scanned {scanned}…")
+
     if need_feed:
-        feed = await fetch_feed(ctx, fresh.uid, until_pks=anchor)
+        feed = await fetch_feed(ctx, fresh.uid, until_pks=anchor, progress=_feed_progress)
         _feed_skip[target.id] = 0
     else:
-        feed = await fetch_feed(ctx, fresh.uid, pages=1, until_pks=anchor)
+        feed = await fetch_feed(ctx, fresh.uid, pages=1, until_pks=anchor, progress=_feed_progress)
         _feed_skip[target.id] = skips + 1
+    _set_detail(monitor_name, f"posts seen {len(feed)} · comparing…")
     new_ev, upserts, missing, _ = media_events(feed_prev, [m for m in feed if m.kind != "story"], feed_baseline, now_epoch)
     # Convergence with the page-fallback path: it tracks posts by shortcode
     # (media_pk "code_<shortcode>") while the API keys by numeric pk. A post

@@ -16,6 +16,8 @@ type CycleOut = {
   following_progress?: FpIn;
   phase?: string;
   phases?: Record<string, string>;
+  phase_detail?: Record<string, string>;
+  phase_since?: Record<string, number>;
   backoffs?: Record<string, number>;
 };
 
@@ -64,6 +66,10 @@ const GUIDE: { title: string; body: string }[] = [
     body: "Done are struck through, the current one pulses green, grey are queued. Order shuffles every cycle.",
   },
   {
+    title: "Live digits",
+    body: "Under the current target: the running stage, a stopwatch, and real counters — posts scanned, stories seen, or following-list items fetched (855/2010). Cools down = Instagram rate-limited that session, it resumes by itself.",
+  },
+  {
     title: "Rhythm",
     body: "No fixed times. Each wait is rolled fresh around the base interval, never repeating. A cycle never overlaps the previous one.",
   },
@@ -72,6 +78,14 @@ const GUIDE: { title: string; body: string }[] = [
 export function Cycle() {
   const [sched, setSched] = useState<SchedOut | null>(null);
   const [loadError, setLoadError] = useState("");
+  // 1-second tick so phase stopwatches and "x ago" readouts feel alive
+  // between the 5s polls. Display-only — never triggers a fetch.
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -158,6 +172,8 @@ export function Cycle() {
               const doneHere = p.targets.filter((t) => c!.done.includes(t)).length;
               const curHere = sched?.cycle_active ? (c!.current_map?.[p.monitor] ?? "") : "";
               const phaseHere = c!.phases?.[p.monitor] ?? "";
+              const detailHere = c!.phase_detail?.[p.monitor] ?? "";
+              const sinceHere = c!.phase_since?.[p.monitor] ?? 0;
               const pct = p.targets.length > 0 ? Math.min(100, Math.round((doneHere / p.targets.length) * 100)) : 0;
               const live = !!curHere;
               return (
@@ -184,12 +200,12 @@ export function Cycle() {
                     />
                   </div>
                   {curHere && (
-                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                      ▶ {curHere}
+                    <p className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+                      <span>▶ {curHere}</span>
                       {live && !!phaseHere && (
                         <span
                           className={cn(
-                            "ml-2 rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
+                            "rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
                             phaseHere.startsWith("cooling")
                               ? "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                               : "border-border bg-muted"
@@ -204,6 +220,16 @@ export function Cycle() {
                                 : phaseHere}
                         </span>
                       )}
+                      {live && sinceHere > 0 && (
+                        <span className="tabular-nums text-muted-foreground/80">
+                          {fmtElapsed(sinceHere)}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  {live && !!detailHere && (
+                    <p className="mt-1.5 font-mono text-[11px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {detailHere}
                     </p>
                   )}
                   {live && fp && (fp.monitor === p.monitor || fp.target === curHere) && fp.expected > 0 && (

@@ -73,6 +73,10 @@ class SchedulerStatus:
     following_progress: dict = field(default_factory=dict)
     # Per-monitor stage: profile / posts / following / cooling down ~Xm.
     phases: dict = field(default_factory=dict)
+    # Live digits for that stage, e.g. {"Monitor 01": "posts scanned 139"}.
+    phase_detail: dict = field(default_factory=dict)
+    # When the current stage started, so the page can tick a stopwatch.
+    phase_since: dict = field(default_factory=dict)
     backoffs: dict = field(default_factory=dict)
     # Latest single value (kept for older frontends / logs).
     phase: str = ""

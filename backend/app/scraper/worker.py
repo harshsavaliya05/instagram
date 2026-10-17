@@ -218,6 +218,8 @@ async def run_cycle(reason: str) -> str:
                     if (STATUS.following_progress or {}).get("monitor") in ("", mm):
                         STATUS.following_progress = {}
                     STATUS.phases.pop(mm, None)
+                    STATUS.phase_detail.pop(mm, None)
+                    STATUS.phase_since.pop(mm, None)
                     STATUS.backoffs.pop(mm, None)
                     STATUS.phase = next(iter(STATUS.phases.values()), "")
                     if tt not in STATUS.done:

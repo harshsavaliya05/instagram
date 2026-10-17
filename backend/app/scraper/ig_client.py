@@ -241,6 +241,7 @@ async def fetch_feed(
     user_pk: str,
     pages: int | None = None,
     until_pks: set[str] | None = None,
+    progress=None,
 ) -> list[MediaFresh]:
     """Newest-first grid fetch. With until_pks (our tracked post IDs), pages
     keep coming until a known post reappears — so a delete+new pair can never
@@ -274,6 +275,11 @@ async def fetch_feed(
         max_id = (data or {}).get("next_max_id") if isinstance(data, dict) else None
         if not max_id:
             break
+        if progress is not None:
+            try:
+                progress(len(out))  # live "posts scanned n" on the Cycle page
+            except Exception:
+                pass
         from .human import pause as _hp3
 
         await _hp3("feed-page", 1.0, 3.0)  # human pause between pages

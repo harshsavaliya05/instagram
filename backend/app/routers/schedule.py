@@ -41,6 +41,8 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
             "following_progress": dict(STATUS.following_progress or {}),
             "phase": STATUS.phase or "",
             "phases": dict(STATUS.phases or {}),
+            "phase_detail": dict(STATUS.phase_detail or {}),
+            "phase_since": dict(STATUS.phase_since or {}),
             "backoffs": dict(STATUS.backoffs or {}),
         },
     }
