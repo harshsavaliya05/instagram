@@ -148,8 +148,8 @@ export function Dashboard() {
   }, []);
 
   const WEEK = week;
-  const sessionsLive = dash?.sessions.live ?? sessions.filter((s) => s.status === "Live").length;
-  const sessionsTotal = dash?.sessions.total ?? sessions.length;
+  const sessionsLive = dash?.sessions?.live ?? sessions.filter((s) => s.status === "Live").length;
+  const sessionsTotal = dash?.sessions?.total ?? sessions.length;
   const attention = sessions.filter((s) => s.status !== "Live").length;
 
   const STATS = [

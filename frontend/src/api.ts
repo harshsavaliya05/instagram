@@ -44,12 +44,12 @@ async function demoGet(path: string): Promise<any> {
 const DEMO_MAP: Record<string, string> = {
   "/users": "users",
   "/targets": "targets",
-  "/sessions": "monitors",
   "/monitor_targets": "monitor_targets",
   "/following_links": "following_links",
   "/media_items": "media_items",
   "/logs": "logs",
   "/data/activity": "detections",
+  "/activity": "detections",
 };
 
 export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
@@ -59,21 +59,62 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
     // Direct mapping
     if (DEMO_MAP[key]) {
       const all = await demoGet(DEMO_MAP[key]);
-      // Support ?monitor= or ?username= filtering
-      if (opts.params) {
+      // Support ?monitor= or ?username= filtering — only for fields the rows actually have
+      if (opts.params && Array.isArray(all) && all.length) {
         for (const [k, v] of Object.entries(opts.params)) {
-          if (v !== "" && v !== undefined) {
-            const filtered = all.filter((r: any) => String(r[k] ?? "").toLowerCase() === String(v).toLowerCase());
-            return filtered as T;
-          }
+          if (v === "" || v === undefined) continue;
+          if (!(k in all[0])) continue; // ignore query-only params like date_from/limit
+          const filtered = all.filter((r: any) => String(r[k] ?? "").toLowerCase() === String(v).toLowerCase());
+          return filtered as T;
         }
       }
       return all as T;
+    }
+    // /sessions → monitors enriched with their assigned target usernames
+    if (key === "/sessions") {
+      const [monitors, mt, targets] = await Promise.all([
+        demoGet("monitors"),
+        demoGet("monitor_targets"),
+        demoGet("targets"),
+      ]);
+      const nameById = new Map(targets.map((t: any) => [t.id, t.username]));
+      return monitors.map((m: any) => ({
+        ...m,
+        targets: mt
+          .filter((rel: any) => rel.monitor_id === m.id)
+          .map((rel: any) => nameById.get(rel.target_id) ?? "")
+          .filter(Boolean),
+      })) as T;
     }
     // /auth/me → first user
     if (key === "/auth/me") {
       const users = await demoGet("users");
       return users[0] as T;
+    }
+    // /dashboard → proper DashOut from targets + monitors + detections
+    if (key === "/dashboard") {
+      const [targets, monitors, detections] = await Promise.all([
+        demoGet("targets"),
+        demoGet("monitors"),
+        demoGet("detections"),
+      ]);
+      return {
+        targets: Array.isArray(targets) ? targets.length : 0,
+        sessions: {
+          total: Array.isArray(monitors) ? monitors.length : 0,
+          live: Array.isArray(monitors)
+            ? monitors.filter((m: any) => String(m.status).toLowerCase() === "live").length
+            : 0,
+        },
+        latest: (Array.isArray(detections) ? detections.slice(-6).reverse() : []).map(
+          (d: any) => ({
+            account: d.account ?? "",
+            type: d.type ?? "",
+            detail: d.detail ?? "",
+            detected: d.detected ?? d.detected_at ?? "",
+          })
+        ),
+      } as T;
     }
     // /schedule/status → static
     if (key === "/schedule/status") {
@@ -81,8 +122,12 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
         running: false,
         paused: true,
         cycle_active: false,
-        cycle: { total: 0 },
+        mode: "random",
+        interval_min: 60,
         next_run_in_sec: 0,
+        last_cycle: "",
+        last_result: "",
+        cycle: { total: 0, done: [], plan: [], reason: "" },
       } as T;
     }
     // /monitor_targets?monitor=X

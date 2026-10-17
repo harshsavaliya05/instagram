@@ -11,7 +11,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T07:34:25.558911+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-03T07:34:25.558911+00:00",
+    "date": "2026-10-03"
   },
   {
     "id": 2,
@@ -25,7 +27,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T07:34:45.009556+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-03T07:34:45.009556+00:00",
+    "date": "2026-10-03"
   },
   {
     "id": 3,
@@ -39,7 +43,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T07:35:05.282870+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-03T07:35:05.282870+00:00",
+    "date": "2026-10-03"
   },
   {
     "id": 4,
@@ -53,7 +59,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T10:52:58.775591+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-03T10:52:58.775591+00:00",
+    "date": "2026-10-03"
   },
   {
     "id": 6,
@@ -67,245 +75,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T10:53:27.648727+00:00",
-    "taken_at": 0
-  },
-  {
-    "id": 123,
-    "account": "harsh.savaliya__",
-    "type": "Username watch",
-    "detail": "Account turned private",
-    "caption": "Last known profile photo shown.",
-    "link": "https://www.instagram.com/harsh.savaliya__/",
-    "media_url": "https://instagram.famd1-2.fna.fbcdn.net/v/t51.82787-19/721465595_18100074581030402_181852773656634687_n.jpg?stp=dst-jpg_s100x100_tt6&_nc_cat=107&ccb=7-5&_nc_sid=bf7eb4&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=4S_PYpSMsN0Q7kNvwE62pYv&_nc_oc=AdpD1jlWTYbfLf9i-0A5wVg-qjeZnj25mM9F_vBTCp2bb7HfWADlgZcuX_KSqfsm1JU&_nc_zt=24&_nc_ht=instagram.famd1-2.fna&_nc_gid=uqZ1JHpG04BO-hDiv7zPrg&_nc_ss=796a8&oh=00_AQM1rHRQSg-Opr_EkQ3fMNbEJwT4UNPYWgCh78oJRvfapg&oe=6AC91F14",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T06:51:10.925965+00:00",
-    "taken_at": 0
-  },
-  {
-    "id": 140,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeI_oycjmEb · uploaded 06 Oct 2026",
-    "caption": "A pay-and-use public toilet built for about Rs 38 lakh near Nandanvan Society in SMC's Limbayat zone.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeI_oycjmEb/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-06T05:06:33+00:00",
-    "taken_at": 1791244800
-  },
-  {
-    "id": 141,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeH2T38kiR6 · uploaded 05 Oct 2026",
-    "caption": "Surat cyber crime police have registered fresh fraud cases. A 49-year-old Kapodra housewife got duped.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeH2T38kiR6/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T18:25:48+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 124,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "1 new reel published · total 19726",
-    "caption": "સુરતઃ સોશિયલ મીડિયા ઈન્ફ્લુએન્સર સીમરન અમિત પટેલની સાયબર ક્રા*ઈમ સેલ દ્વારા ધરપકડ કરવામાં આવી છે. સીમરન પટેલે પોતાના Instagram અકાઉન્ટ પર મહાત્મા ગાંધીજીના ફોટાને વાંધાજનક રીતે દર્શાવી બીભત્સ ટિપ્પણીવાળો વીડિયો પોસ્ટ કર્યો હોવાનો આરોપ છે. આ વીડિયો Instagram પર શેર કરીને લોકોની લાગણી દુભાય તેવું કૃત્ય કર્યું હોવાના આક્ષેપ છે. સીમરન પટેલના Instagram પર આશરે 1 મિલિયન ફોલોઅર્સ હોવાનું જણાવાયું છે અને ફોલોઅર્સ વધારવાની લાહ્યમાં આ પ્રકારનો વીડિયો બનાવ્યો હોવાનો આરોપ છે. ભારતીય ગૌરક્ષા મંચના અધ્યક્ષ ધર્મેશ ગામીએ કરેલી પોલીસ ફરિયાદના આધારે સાયબર ક્રાઈમ સેલે ગુનો નોંધી સીમરન પટેલની ધરપકડ કરી છે. સમગ્ર મામલે સાયબર ક્રાઈમ સેલે વધુ કાર્યવાહી હાથ ધરી છે.\n\nसूरतः सोशल मीडिया इन्फ्लुएंसर सिमरन अमित पटेल को साइबर क्रा*इम सेल ने गिरफ्तार किया है। आरोप है कि सिमरन पटेल ने अपने Instagram अकाउंट पर महात्मा गांधीजी की तस्वीर को आपत्तिजनक तरीके से दिखाते हुए अश्लील ट",
-    "link": "https://www.instagram.com/iamsuratcitynews/reel/DeGkxd7oQnw/",
-    "media_url": "/media/post_DeGkxd7oQnw.webp",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T07:00:20.000460+00:00",
-    "taken_at": 0
-  },
-  {
-    "id": 145,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeHU1HNDbCw · uploaded 05 Oct 2026",
-    "caption": "The Surat District Cricket Association (SDCA) AGM turned stormy.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHU1HNDbCw/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T13:33:15+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 146,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeHUnDhjaco · uploaded 05 Oct 2026",
-    "caption": "Surat PCB has caught a man who stayed on the run for 30 years.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHUnDhjaco/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T13:31:20+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 147,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DeHUfjEOH2o · uploaded 05 Oct 2026",
-    "caption": "Collab reel with iamsuratcity | Original audio.",
-    "link": "https://www.instagram.com/iamsuratcity/reel/DeHUfjEOH2o/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T13:30:15+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 148,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DeHR1DhtNVX · uploaded 05 Oct 2026",
-    "caption": "Collab reel with iamsuratcity | Original audio.",
-    "link": "https://www.instagram.com/iamsuratcity/reel/DeHR1DhtNVX/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T13:07:44+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 149,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DeHPcnaNXsn · uploaded 05 Oct 2026",
-    "caption": "Collab reel with iamsuratcity | Original audio.",
-    "link": "https://www.instagram.com/iamsuratcity/reel/DeHPcnaNXsn/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T12:46:20+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 150,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeHCGrlFBFI · uploaded 05 Oct 2026",
-    "caption": "Residents of Sanjay Nagar in SMC's Limbayat zone say black, oily, foul-smelling water has been supplied.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHCGrlFBFI/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T10:49:37+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 151,
-    "account": "iamsuratcitynews",
-    "type": "New post",
-    "detail": "New post published · DeHB7wKlDJo · uploaded 05 Oct 2026",
-    "caption": "More than 10,000 Class-3 revenue employees across Gujarat are on strike.",
-    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHB7wKlDJo/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T10:48:07+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 152,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DeG_6dlxl1o · uploaded 05 Oct 2026",
-    "caption": "Collab reel with iamsuratcity | Original audio.",
-    "link": "https://www.instagram.com/iamsuratcity/reel/DeG_6dlxl1o/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T10:30:37+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 153,
-    "account": "iamthediamondguy",
-    "type": "New reel",
-    "detail": "New reel published · DeHOn84sf6x · uploaded 05 Oct 2026",
-    "caption": "Collab reel | Original audio.",
-    "link": "https://www.instagram.com/iamthediamondguy/reel/DeHOn84sf6x/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T12:39:58+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 154,
-    "account": "iamthediamondguy",
-    "type": "New post",
-    "detail": "New post published · DeBihU7sKls · uploaded 03 Oct 2026",
-    "caption": "SKP Jewels | weareseray.",
-    "link": "https://www.instagram.com/iamthediamondguy/p/DeBihU7sKls/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-03T07:38:05+00:00",
-    "taken_at": 1790985600
-  },
-  {
-    "id": 155,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DeH5LYpI2_5 · uploaded 06 Oct 2026",
-    "caption": "Range Rover Entry | ANIMAL (Soundtrack).",
-    "link": "https://www.instagram.com/iamsuratcitynews/reel/DeH5LYpI2_5/",
-    "media_url": "",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-06T03:20:33+00:00",
-    "taken_at": 1791244800
-  },
-  {
-    "id": 122,
-    "account": "_viraj_savaliya_",
-    "type": "Username watch",
-    "detail": "Account turned private",
-    "caption": "Corrected from Instagram page banner (This profile is private).",
-    "link": "https://www.instagram.com/_viraj_savaliya_/",
-    "media_url": "https://instagram.famd1-3.fna.fbcdn.net/v/t51.82787-19/650407428_18387128677157967_7929847828338502184_n.jpg?stp=dst-jpg_s100x100_tt6&_nc_cat=109&ccb=7-5&_nc_sid=bf7eb4&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=RteIQ6_rV30Q7kNvwEuJu-j&_nc_oc=Adql1GRn-4t4czEj5oxL0HMuslGNC6cBoo9zsuyQwuZUyd7uAtbBoZf4rkxJ3_kaEZw&_nc_zt=24&_nc_ht=instagram.famd1-3.fna&_nc_gid=hFBPOCZv9UfupSVVMW8DRQ&_nc_ss=79aaf&oh=00_AQNPFdO02Z9KmyXQoxyvK__cKmFO3YjnKqEREqfsDEBf2g&oe=6AC6E559",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-05T04:14:23.649060+00:00",
-    "taken_at": 0
-  },
-  {
-    "id": 280,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · Dei2YryowTY · uploaded 16 Oct 2026",
-    "caption": "Every child has the potential to achieve something extraordinary. The right environment makes all the difference.\n\nAt The Mindcrest School, learning goes beyond textbooks, nurturing curiosity, creativity, confidence and leadership to prepare students for life beyond the classroom.\n\nFrom academics to sports, technology and experiential learning, every opportunity helps children explore their interests and discover their true potential.\n\nLooking for the right school for your child? Visit The Mindc",
-    "link": "https://www.instagram.com/reel/Dei2YryowTY/",
-    "media_url": "/media/code_Dei2YryowTY.jpg",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:18:21.643558+00:00",
-    "taken_at": 1792130811
+    "taken_at": 0,
+    "detected": "2026-10-03T10:53:27.648727+00:00",
+    "date": "2026-10-03"
   },
   {
     "id": 44,
@@ -319,7 +91,57 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-03T11:49:50.088654+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-03T11:49:50.088654+00:00",
+    "date": "2026-10-03"
+  },
+  {
+    "id": 122,
+    "account": "_viraj_savaliya_",
+    "type": "Username watch",
+    "detail": "Account turned private",
+    "caption": "Corrected from Instagram page banner (This profile is private).",
+    "link": "https://www.instagram.com/_viraj_savaliya_/",
+    "media_url": "https://instagram.famd1-3.fna.fbcdn.net/v/t51.82787-19/650407428_18387128677157967_7929847828338502184_n.jpg?stp=dst-jpg_s100x100_tt6&_nc_cat=109&ccb=7-5&_nc_sid=bf7eb4&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=RteIQ6_rV30Q7kNvwEuJu-j&_nc_oc=Adql1GRn-4t4czEj5oxL0HMuslGNC6cBoo9zsuyQwuZUyd7uAtbBoZf4rkxJ3_kaEZw&_nc_zt=24&_nc_ht=instagram.famd1-3.fna&_nc_gid=hFBPOCZv9UfupSVVMW8DRQ&_nc_ss=79aaf&oh=00_AQNPFdO02Z9KmyXQoxyvK__cKmFO3YjnKqEREqfsDEBf2g&oe=6AC6E559",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T04:14:23.649060+00:00",
+    "taken_at": 0,
+    "detected": "2026-10-05T04:14:23.649060+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 123,
+    "account": "harsh.savaliya__",
+    "type": "Username watch",
+    "detail": "Account turned private",
+    "caption": "Last known profile photo shown.",
+    "link": "https://www.instagram.com/harsh.savaliya__/",
+    "media_url": "https://instagram.famd1-2.fna.fbcdn.net/v/t51.82787-19/721465595_18100074581030402_181852773656634687_n.jpg?stp=dst-jpg_s100x100_tt6&_nc_cat=107&ccb=7-5&_nc_sid=bf7eb4&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=4S_PYpSMsN0Q7kNvwE62pYv&_nc_oc=AdpD1jlWTYbfLf9i-0A5wVg-qjeZnj25mM9F_vBTCp2bb7HfWADlgZcuX_KSqfsm1JU&_nc_zt=24&_nc_ht=instagram.famd1-2.fna&_nc_gid=uqZ1JHpG04BO-hDiv7zPrg&_nc_ss=796a8&oh=00_AQM1rHRQSg-Opr_EkQ3fMNbEJwT4UNPYWgCh78oJRvfapg&oe=6AC91F14",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T06:51:10.925965+00:00",
+    "taken_at": 0,
+    "detected": "2026-10-05T06:51:10.925965+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 124,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "1 new reel published · total 19726",
+    "caption": "સુરતઃ સોશિયલ મીડિયા ઈન્ફ્લુએન્સર સીમરન અમિત પટેલની સાયબર ક્રા*ઈમ સેલ દ્વારા ધરપકડ કરવામાં આવી છે. સીમરન પટેલે પોતાના Instagram અકાઉન્ટ પર મહાત્મા ગાંધીજીના ફોટાને વાંધાજનક રીતે દર્શાવી બીભત્સ ટિપ્પણીવાળો વીડિયો પોસ્ટ કર્યો હોવાનો આરોપ છે. આ વીડિયો Instagram પર શેર કરીને લોકોની લાગણી દુભાય તેવું કૃત્ય કર્યું હોવાના આક્ષેપ છે. સીમરન પટેલના Instagram પર આશરે 1 મિલિયન ફોલોઅર્સ હોવાનું જણાવાયું છે અને ફોલોઅર્સ વધારવાની લાહ્યમાં આ પ્રકારનો વીડિયો બનાવ્યો હોવાનો આરોપ છે. ભારતીય ગૌરક્ષા મંચના અધ્યક્ષ ધર્મેશ ગામીએ કરેલી પોલીસ ફરિયાદના આધારે સાયબર ક્રાઈમ સેલે ગુનો નોંધી સીમરન પટેલની ધરપકડ કરી છે. સમગ્ર મામલે સાયબર ક્રાઈમ સેલે વધુ કાર્યવાહી હાથ ધરી છે.\n\nसूरतः सोशल मीडिया इन्फ्लुएंसर सिमरन अमित पटेल को साइबर क्रा*इम सेल ने गिरफ्तार किया है। आरोप है कि सिमरन पटेल ने अपने Instagram अकाउंट पर महात्मा गांधीजी की तस्वीर को आपत्तिजनक तरीके से दिखाते हुए अश्लील ट",
+    "link": "https://www.instagram.com/iamsuratcitynews/reel/DeGkxd7oQnw/",
+    "media_url": "/media/post_DeGkxd7oQnw.webp",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T07:00:20.000460+00:00",
+    "taken_at": 0,
+    "detected": "2026-10-05T07:00:20.000460+00:00",
+    "date": "2026-10-05"
   },
   {
     "id": 138,
@@ -333,7 +155,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-05T13:15:59+00:00",
-    "taken_at": 1791158400
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:15:59+00:00",
+    "date": "2026-10-05"
   },
   {
     "id": 139,
@@ -347,7 +171,41 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-05T13:13:47+00:00",
-    "taken_at": 1791158400
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:13:47+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 140,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeI_oycjmEb · uploaded 06 Oct 2026",
+    "caption": "A pay-and-use public toilet built for about Rs 38 lakh near Nandanvan Society in SMC's Limbayat zone.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeI_oycjmEb/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-06T05:06:33+00:00",
+    "taken_at": 1791244800,
+    "detected": "2026-10-06T05:06:33+00:00",
+    "date": "2026-10-06"
+  },
+  {
+    "id": 141,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeH2T38kiR6 · uploaded 05 Oct 2026",
+    "caption": "Surat cyber crime police have registered fresh fraud cases. A 49-year-old Kapodra housewife got duped.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeH2T38kiR6/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T18:25:48+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T18:25:48+00:00",
+    "date": "2026-10-05"
   },
   {
     "id": 142,
@@ -361,7 +219,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-05T16:52:42+00:00",
-    "taken_at": 1791158400
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T16:52:42+00:00",
+    "date": "2026-10-05"
   },
   {
     "id": 143,
@@ -375,133 +235,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-05T16:16:11+00:00",
-    "taken_at": 1791158400
-  },
-  {
-    "id": 269,
-    "account": "zendiamondindia",
-    "type": "New post",
-    "detail": "New post published · DeJw8WMNuCG · uploaded 06 Oct 2026",
-    "caption": "Colour, cut and craftsmanship come together in a trio made to be noticed💍\n\nFrom the rich green of an emerald to the deep blue of a sapphire and the vivid allure of a ruby, each ring pairs a striking centre stone with rows of natural diamonds. Distinct in colour, exquisite in shape, and made to be styled your way.\n\nVisit us in-store or explore the collection online.\n\n#ZenDiamondIndia #NaturalDiamondJewellery",
-    "link": "https://www.instagram.com/p/DeJw8WMNuCG/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/837537324_17975007930134848_7461975886366705101_n.heic?stp=dst-jpg_e35_tt6&_nc_cat=101&ig_cache_key=NDAwMTk0NDk5NzEyMzc3NjY0Ng%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTQ0MC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=k__Fl8FoHhUQ7kNvwH0euf4&_nc_oc=Adq8uZuAmUC7PHoWRVKgYtV1pBOUisDsQSj9UzkoWeOOm34Aco94U5Ll1I7Wdwpcwqk&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=73YHPd0Uwvl1qgCoWVj-4A&_nc_ss=7b6a8&oh=00_AQPdaG9Zg1wtgnSfc_ZyJDRo2ehZWuZzJD4ygueVaRJU0g&oe=6AD7A683",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:17:12.165848+00:00",
-    "taken_at": 1791289044
-  },
-  {
-    "id": 281,
-    "account": "iamsuratcitynews",
-    "type": "New reel",
-    "detail": "New reel published · DejDgKBRnmD · spotted 16 Oct 2026",
-    "caption": "Bollywood’s renowned choreographer Terence Lewis arrives in Surat, bringing star power and excitement to the city.\n[Terence Lewis, Bollywood Choreographer, Surat, Bollywood Dance]",
-    "link": "https://www.instagram.com/iamsuratcity/reel/DejDgKBRnmD/",
-    "media_url": "/media/code_DejDgKBRnmD.webp",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:18:21.746875+00:00",
-    "taken_at": 0
-  },
-  {
-    "id": 260,
-    "account": "iamthediamondguy",
-    "type": "New reel",
-    "detail": "New reel published · DeQiqouBYpg · uploaded 09 Oct 2026",
-    "caption": "A beautiful sketch is easy to admire. The real test? The ring you receive.\n\nEvery leaf, every gold curve, every space around that pink centre has a purpose. From the first drawing to the 3D design, we work through the details before bringing them to life.\n\nFor me, that sketch is a promise—and the finished piece has to live up to it.\n\nWould you choose a ring from a display, or have one designed just for you? 💍\n\n#TheDiamondGuy #CustomJewellery #BespokeRing #JewelleryDesign #FromSketchToReality\n\ncu",
-    "link": "https://www.instagram.com/reel/DeQiqouBYpg/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/843573126_18631665013056852_8261336135767986208_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=107&ig_cache_key=NDAwMzg1MjUzMjI1MzU1OTM5MjE4NjMxNjY1MDA3MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjk0MS5zZHIudmlkZW9fdXNlcl91cGxvYWRlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=7-AaIW-6LmgQ7kNvwG2RWkK&_nc_oc=Adrdn_ER3rEEkRqUc8hSC-UYaYWJ-EE2PgLoWstRrcZVKeNOOOujIu0hXirjUCLfi70&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQMV7CteO8Wbin1JG27vGGGxXYF-CUvfJNj0zs-b56m8Hg&oe=6AD7C0EF",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156381+00:00",
-    "taken_at": 1791516513
-  },
-  {
-    "id": 261,
-    "account": "iamthediamondguy",
-    "type": "New reel",
-    "detail": "New reel published · DceKfGQJEph · uploaded 10 Oct 2026",
-    "caption": "One Beam Bracelet. Multiple moods. My wrist officially has a better wardrobe than I do. 😌\n\nWhich Beam are you choosing?\n\n#beambracelet #thediamondguy #mensjewellery #interchangeablejewellery #luxuryjewellery",
-    "link": "https://www.instagram.com/reel/DceKfGQJEph/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/786303669_18616617613056852_8835944227082501868_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=109&ig_cache_key=Mzk3MTY1ODAzODg2OTUxMDc1MzE4NjE2NjE3NjA3MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjcyMC5zZHIudmlkZW9fdXNlcl9zZWxlY3RlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=yAGKBLUo6AIQ7kNvwHclBFu&_nc_oc=Adqfb9ERHuWn8u0pSlh9VSuIizosoAwy_K2r6qtNPXeE_riX70asHwXW2NV2qaEKGpE&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQNik7Pl2Xso7oIc1KSTxsiEPMlbwQvWZEVC4HolX2X1Kw&oe=6AD7D730",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156393+00:00",
-    "taken_at": 1791632759
-  },
-  {
-    "id": 262,
-    "account": "iamthediamondguy",
-    "type": "New reel",
-    "detail": "New reel published · DeWqZFKAxCf · uploaded 11 Oct 2026",
-    "caption": "Diamonds on a silicone band? Yes, we made it. 💎🩷\n\nA playful pink band, a diamond-set infinity design, and an idea brought to life—from hand sketch to CAD to the finished ring.\n\nI believe jewellery should give you room to express yourself. Sometimes, that means trying something you’ve never seen before.\n\nWould you wear this pink, or choose another colour? 👇\n\n#TheDiamondGuy #DiamondRing #CustomJewellery #JewelleryDesign #PinkRing\n\nsilicone diamond ring, pink diamond ring design, infinity ring, cus",
-    "link": "https://www.instagram.com/reel/DeWqZFKAxCf/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/842466064_18632519632056852_6862816658341826478_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=108&ig_cache_key=NDAwNTU3NTM2MDA2OTcwMTc5MTE4NjMyNTE5NjI5MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjk0MC5zZHIudmlkZW9fdXNlcl91cGxvYWRlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=C53Mxm4TEMAQ7kNvwHr8sf2&_nc_oc=AdrSJhOo-1X-JllkLabnQF2tLA5F2E1uZsqdybKa-vj9JF1iZYfybuCtoJkwX_JZ2Rg&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQPkr2qlCvxYiOPDJ8bWsWjsvwjAdPBmPGvj78iWt1OUUg&oe=6AD7D0B4",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156395+00:00",
-    "taken_at": 1791721806
-  },
-  {
-    "id": 263,
-    "account": "iamthediamondguy",
-    "type": "New post",
-    "detail": "New post published · DeYaOpzsMlw · uploaded 12 Oct 2026",
-    "caption": "Your jewellery called. It wants a little more personality. 💎\n\nA simple gold band or a diamond ring with a twist—what feels like you?\n\nYour cut. Your gold colour. Your style.\nLet’s make something you’ll love wearing.\n\nWhich hand are you choosing: left or right? 👀\n\n#TheDiamondGuy #CustomJewellery #DiamondRing #BespokeJewellery #JewelleryDesign\n\ncustom diamond ring, bespoke jewellery, emerald cut diamond ring, yellow gold ring, statement ring, personal style, custom jewellery Surat, The Diamond Guy",
-    "link": "https://www.instagram.com/p/DeYaOpzsMlw/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/846430699_18632800072056852_7908050692570007854_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=102&ig_cache_key=NDAwNjA2NzIyNDcxODY1NzkwNA%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTQwMi5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=CD2f_-3MT-cQ7kNvwErHCIu&_nc_oc=Adp5I5AB760q5ld4cCqHpHgNFjgPzMkluIAeGSF4ihwyVYvAxynMbTQwj2WX9t4OYbY&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQPMxu366QGFenzqYkJ9iBMHVeG5YW1V57wzwuCMT6irtw&oe=6AD7BA9F",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156397+00:00",
-    "taken_at": 1791780521
-  },
-  {
-    "id": 264,
-    "account": "iamthediamondguy",
-    "type": "New post",
-    "detail": "New post published · DeZK1xOjNMq · uploaded 12 Oct 2026",
-    "caption": "♥️",
-    "link": "https://www.instagram.com/p/DeZK1xOjNMq/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/847917956_18632881522056852_5643138502445693440_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=109&ig_cache_key=NDAwNjI4MDk3OTY4NzgxMDA5NA%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNBUk9VU0VMX0lURU0ueHBpZHMuMTkyMC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=VySyvbV1zJYQ7kNvwE0xC8T&_nc_oc=AdoTowhnh4k6LutIWJNJVOioglIFkAQkcI9hZxh96phkf66WFPnPd9lrnx03CJlJANc&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQOy8JL-VHCQ0giGhTN03s4yoe3IHBT8yY54b1Ml80JVHw&oe=6AD7D080",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156399+00:00",
-    "taken_at": 1791805935
-  },
-  {
-    "id": 265,
-    "account": "iamthediamondguy",
-    "type": "New post",
-    "detail": "New post published · DeZnlPyM5np · uploaded 12 Oct 2026",
-    "caption": "Apparently, being thoughtful wasn’t enough. So I brought a few carats to the table. 💎😉\n\nWould you accept a bouquet like this? 👀\n\nAI-created concept.\n\n#IAmTheDiamondGuy #DiamondJewellery #DiamondLovers #LuxuryJewellery #finejewellery",
-    "link": "https://www.instagram.com/p/DeZnlPyM5np/",
-    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/845880546_18632962555056852_1520793381579344296_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=107&ig_cache_key=NDAwNjQwNzQyNjkwNTcwOTAzMw%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTI1NC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=dfJ9Q8KqbhMQ7kNvwF3ALt3&_nc_oc=Adoqh6HEYXstJ5RJtFqq6VtZFTQSSylo6-fyC5XZdTDdyHBvJ-HTRtY-rcQ6_cbiBx4&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQN7l1Q4KGRT2KX7Cx8SuZlgYt3N-nwezhLVZ7_OW2YpUw&oe=6AD7C5F7",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156401+00:00",
-    "taken_at": 1791821050
-  },
-  {
-    "id": 266,
-    "account": "iamthediamondguy",
-    "type": "New reel",
-    "detail": "New reel published · DedgT0ANl7c · uploaded 14 Oct 2026",
-    "caption": "Look closer. That “big diamond” isn’t one stone. 💎\n\nWe arranged smaller baguette diamonds to create that larger rectangular look, then paired them with a blue centre stone, marquise diamonds and a sweeping gold curve.\n\nFrom the first sketch to CAD, every detail has a purpose. That’s what I love about creating bespoke jewellery—the design starts long before the sparkle.\n\nWould you wear a statement ring like this? Tell me below.\n\nFollow @iamthediamondguy to see the thinking behind the jewellery.\n\n",
-    "link": "https://www.instagram.com/reel/DedgT0ANl7c/",
-    "media_url": "/media/code_DedgT0ANl7c.webp",
-    "person": "",
-    "old_text": "",
-    "new_text": "",
-    "detected_at": "2026-10-16T09:13:33.156403+00:00",
-    "taken_at": 1791951527
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T16:16:11+00:00",
+    "date": "2026-10-05"
   },
   {
     "id": 144,
@@ -515,7 +251,297 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-05T14:38:24+00:00",
-    "taken_at": 1791158400
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T14:38:24+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 145,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeHU1HNDbCw · uploaded 05 Oct 2026",
+    "caption": "The Surat District Cricket Association (SDCA) AGM turned stormy.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHU1HNDbCw/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T13:33:15+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:33:15+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 146,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeHUnDhjaco · uploaded 05 Oct 2026",
+    "caption": "Surat PCB has caught a man who stayed on the run for 30 years.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHUnDhjaco/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T13:31:20+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:31:20+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 147,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DeHUfjEOH2o · uploaded 05 Oct 2026",
+    "caption": "Collab reel with iamsuratcity | Original audio.",
+    "link": "https://www.instagram.com/iamsuratcity/reel/DeHUfjEOH2o/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T13:30:15+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:30:15+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 148,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DeHR1DhtNVX · uploaded 05 Oct 2026",
+    "caption": "Collab reel with iamsuratcity | Original audio.",
+    "link": "https://www.instagram.com/iamsuratcity/reel/DeHR1DhtNVX/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T13:07:44+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T13:07:44+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 149,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DeHPcnaNXsn · uploaded 05 Oct 2026",
+    "caption": "Collab reel with iamsuratcity | Original audio.",
+    "link": "https://www.instagram.com/iamsuratcity/reel/DeHPcnaNXsn/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T12:46:20+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T12:46:20+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 150,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeHCGrlFBFI · uploaded 05 Oct 2026",
+    "caption": "Residents of Sanjay Nagar in SMC's Limbayat zone say black, oily, foul-smelling water has been supplied.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHCGrlFBFI/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T10:49:37+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T10:49:37+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 151,
+    "account": "iamsuratcitynews",
+    "type": "New post",
+    "detail": "New post published · DeHB7wKlDJo · uploaded 05 Oct 2026",
+    "caption": "More than 10,000 Class-3 revenue employees across Gujarat are on strike.",
+    "link": "https://www.instagram.com/iamsuratcitynews/p/DeHB7wKlDJo/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T10:48:07+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T10:48:07+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 152,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DeG_6dlxl1o · uploaded 05 Oct 2026",
+    "caption": "Collab reel with iamsuratcity | Original audio.",
+    "link": "https://www.instagram.com/iamsuratcity/reel/DeG_6dlxl1o/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T10:30:37+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T10:30:37+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 153,
+    "account": "iamthediamondguy",
+    "type": "New reel",
+    "detail": "New reel published · DeHOn84sf6x · uploaded 05 Oct 2026",
+    "caption": "Collab reel | Original audio.",
+    "link": "https://www.instagram.com/iamthediamondguy/reel/DeHOn84sf6x/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-05T12:39:58+00:00",
+    "taken_at": 1791158400,
+    "detected": "2026-10-05T12:39:58+00:00",
+    "date": "2026-10-05"
+  },
+  {
+    "id": 154,
+    "account": "iamthediamondguy",
+    "type": "New post",
+    "detail": "New post published · DeBihU7sKls · uploaded 03 Oct 2026",
+    "caption": "SKP Jewels | weareseray.",
+    "link": "https://www.instagram.com/iamthediamondguy/p/DeBihU7sKls/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-03T07:38:05+00:00",
+    "taken_at": 1790985600,
+    "detected": "2026-10-03T07:38:05+00:00",
+    "date": "2026-10-03"
+  },
+  {
+    "id": 155,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DeH5LYpI2_5 · uploaded 06 Oct 2026",
+    "caption": "Range Rover Entry | ANIMAL (Soundtrack).",
+    "link": "https://www.instagram.com/iamsuratcitynews/reel/DeH5LYpI2_5/",
+    "media_url": "",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-06T03:20:33+00:00",
+    "taken_at": 1791244800,
+    "detected": "2026-10-06T03:20:33+00:00",
+    "date": "2026-10-06"
+  },
+  {
+    "id": 260,
+    "account": "iamthediamondguy",
+    "type": "New reel",
+    "detail": "New reel published · DeQiqouBYpg · uploaded 09 Oct 2026",
+    "caption": "A beautiful sketch is easy to admire. The real test? The ring you receive.\n\nEvery leaf, every gold curve, every space around that pink centre has a purpose. From the first drawing to the 3D design, we work through the details before bringing them to life.\n\nFor me, that sketch is a promise—and the finished piece has to live up to it.\n\nWould you choose a ring from a display, or have one designed just for you? 💍\n\n#TheDiamondGuy #CustomJewellery #BespokeRing #JewelleryDesign #FromSketchToReality\n\ncu",
+    "link": "https://www.instagram.com/reel/DeQiqouBYpg/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/843573126_18631665013056852_8261336135767986208_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=107&ig_cache_key=NDAwMzg1MjUzMjI1MzU1OTM5MjE4NjMxNjY1MDA3MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjk0MS5zZHIudmlkZW9fdXNlcl91cGxvYWRlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=7-AaIW-6LmgQ7kNvwG2RWkK&_nc_oc=Adrdn_ER3rEEkRqUc8hSC-UYaYWJ-EE2PgLoWstRrcZVKeNOOOujIu0hXirjUCLfi70&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQMV7CteO8Wbin1JG27vGGGxXYF-CUvfJNj0zs-b56m8Hg&oe=6AD7C0EF",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156381+00:00",
+    "taken_at": 1791516513,
+    "detected": "2026-10-16T09:13:33.156381+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 261,
+    "account": "iamthediamondguy",
+    "type": "New reel",
+    "detail": "New reel published · DceKfGQJEph · uploaded 10 Oct 2026",
+    "caption": "One Beam Bracelet. Multiple moods. My wrist officially has a better wardrobe than I do. 😌\n\nWhich Beam are you choosing?\n\n#beambracelet #thediamondguy #mensjewellery #interchangeablejewellery #luxuryjewellery",
+    "link": "https://www.instagram.com/reel/DceKfGQJEph/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/786303669_18616617613056852_8835944227082501868_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=109&ig_cache_key=Mzk3MTY1ODAzODg2OTUxMDc1MzE4NjE2NjE3NjA3MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjcyMC5zZHIudmlkZW9fdXNlcl9zZWxlY3RlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=yAGKBLUo6AIQ7kNvwHclBFu&_nc_oc=Adqfb9ERHuWn8u0pSlh9VSuIizosoAwy_K2r6qtNPXeE_riX70asHwXW2NV2qaEKGpE&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQNik7Pl2Xso7oIc1KSTxsiEPMlbwQvWZEVC4HolX2X1Kw&oe=6AD7D730",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156393+00:00",
+    "taken_at": 1791632759,
+    "detected": "2026-10-16T09:13:33.156393+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 262,
+    "account": "iamthediamondguy",
+    "type": "New reel",
+    "detail": "New reel published · DeWqZFKAxCf · uploaded 11 Oct 2026",
+    "caption": "Diamonds on a silicone band? Yes, we made it. 💎🩷\n\nA playful pink band, a diamond-set infinity design, and an idea brought to life—from hand sketch to CAD to the finished ring.\n\nI believe jewellery should give you room to express yourself. Sometimes, that means trying something you’ve never seen before.\n\nWould you wear this pink, or choose another colour? 👇\n\n#TheDiamondGuy #DiamondRing #CustomJewellery #JewelleryDesign #PinkRing\n\nsilicone diamond ring, pink diamond ring design, infinity ring, cus",
+    "link": "https://www.instagram.com/reel/DeWqZFKAxCf/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/842466064_18632519632056852_6862816658341826478_n.jpg?stp=dst-jpg_e15_tt6&_nc_cat=108&ig_cache_key=NDAwNTU3NTM2MDA2OTcwMTc5MTE4NjMyNTE5NjI5MDU2ODUy.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNMSVBTLnhwaWRzLjk0MC5zZHIudmlkZW9fdXNlcl91cGxvYWRlZF90aHVtYm5haWwuQzMifQ%3D%3D&_nc_ohc=C53Mxm4TEMAQ7kNvwHr8sf2&_nc_oc=AdrSJhOo-1X-JllkLabnQF2tLA5F2E1uZsqdybKa-vj9JF1iZYfybuCtoJkwX_JZ2Rg&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQPkr2qlCvxYiOPDJ8bWsWjsvwjAdPBmPGvj78iWt1OUUg&oe=6AD7D0B4",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156395+00:00",
+    "taken_at": 1791721806,
+    "detected": "2026-10-16T09:13:33.156395+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 263,
+    "account": "iamthediamondguy",
+    "type": "New post",
+    "detail": "New post published · DeYaOpzsMlw · uploaded 12 Oct 2026",
+    "caption": "Your jewellery called. It wants a little more personality. 💎\n\nA simple gold band or a diamond ring with a twist—what feels like you?\n\nYour cut. Your gold colour. Your style.\nLet’s make something you’ll love wearing.\n\nWhich hand are you choosing: left or right? 👀\n\n#TheDiamondGuy #CustomJewellery #DiamondRing #BespokeJewellery #JewelleryDesign\n\ncustom diamond ring, bespoke jewellery, emerald cut diamond ring, yellow gold ring, statement ring, personal style, custom jewellery Surat, The Diamond Guy",
+    "link": "https://www.instagram.com/p/DeYaOpzsMlw/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/846430699_18632800072056852_7908050692570007854_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=102&ig_cache_key=NDAwNjA2NzIyNDcxODY1NzkwNA%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTQwMi5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=CD2f_-3MT-cQ7kNvwErHCIu&_nc_oc=Adp5I5AB760q5ld4cCqHpHgNFjgPzMkluIAeGSF4ihwyVYvAxynMbTQwj2WX9t4OYbY&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQPMxu366QGFenzqYkJ9iBMHVeG5YW1V57wzwuCMT6irtw&oe=6AD7BA9F",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156397+00:00",
+    "taken_at": 1791780521,
+    "detected": "2026-10-16T09:13:33.156397+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 264,
+    "account": "iamthediamondguy",
+    "type": "New post",
+    "detail": "New post published · DeZK1xOjNMq · uploaded 12 Oct 2026",
+    "caption": "♥️",
+    "link": "https://www.instagram.com/p/DeZK1xOjNMq/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/847917956_18632881522056852_5643138502445693440_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=109&ig_cache_key=NDAwNjI4MDk3OTY4NzgxMDA5NA%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkNBUk9VU0VMX0lURU0ueHBpZHMuMTkyMC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=VySyvbV1zJYQ7kNvwE0xC8T&_nc_oc=AdoTowhnh4k6LutIWJNJVOioglIFkAQkcI9hZxh96phkf66WFPnPd9lrnx03CJlJANc&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQOy8JL-VHCQ0giGhTN03s4yoe3IHBT8yY54b1Ml80JVHw&oe=6AD7D080",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156399+00:00",
+    "taken_at": 1791805935,
+    "detected": "2026-10-16T09:13:33.156399+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 265,
+    "account": "iamthediamondguy",
+    "type": "New post",
+    "detail": "New post published · DeZnlPyM5np · uploaded 12 Oct 2026",
+    "caption": "Apparently, being thoughtful wasn’t enough. So I brought a few carats to the table. 💎😉\n\nWould you accept a bouquet like this? 👀\n\nAI-created concept.\n\n#IAmTheDiamondGuy #DiamondJewellery #DiamondLovers #LuxuryJewellery #finejewellery",
+    "link": "https://www.instagram.com/p/DeZnlPyM5np/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/845880546_18632962555056852_1520793381579344296_n.jpg?stp=dst-jpg_e35_tt6&_nc_cat=107&ig_cache_key=NDAwNjQwNzQyNjkwNTcwOTAzMw%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTI1NC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=dfJ9Q8KqbhMQ7kNvwF3ALt3&_nc_oc=Adoqh6HEYXstJ5RJtFqq6VtZFTQSSylo6-fyC5XZdTDdyHBvJ-HTRtY-rcQ6_cbiBx4&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=ebS1RUWvVS3Niv22-IVvXg&_nc_ss=7b6a8&oh=00_AQN7l1Q4KGRT2KX7Cx8SuZlgYt3N-nwezhLVZ7_OW2YpUw&oe=6AD7C5F7",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156401+00:00",
+    "taken_at": 1791821050,
+    "detected": "2026-10-16T09:13:33.156401+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 266,
+    "account": "iamthediamondguy",
+    "type": "New reel",
+    "detail": "New reel published · DedgT0ANl7c · uploaded 14 Oct 2026",
+    "caption": "Look closer. That “big diamond” isn’t one stone. 💎\n\nWe arranged smaller baguette diamonds to create that larger rectangular look, then paired them with a blue centre stone, marquise diamonds and a sweeping gold curve.\n\nFrom the first sketch to CAD, every detail has a purpose. That’s what I love about creating bespoke jewellery—the design starts long before the sparkle.\n\nWould you wear a statement ring like this? Tell me below.\n\nFollow @iamthediamondguy to see the thinking behind the jewellery.\n\n",
+    "link": "https://www.instagram.com/reel/DedgT0ANl7c/",
+    "media_url": "/media/code_DedgT0ANl7c.webp",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:13:33.156403+00:00",
+    "taken_at": 1791951527,
+    "detected": "2026-10-16T09:13:33.156403+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 267,
@@ -529,7 +555,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:13:33.156404+00:00",
-    "taken_at": 1791993334
+    "taken_at": 1791993334,
+    "detected": "2026-10-16T09:13:33.156404+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 268,
@@ -543,7 +571,25 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:13:33.156406+00:00",
-    "taken_at": 1792075391
+    "taken_at": 1792075391,
+    "detected": "2026-10-16T09:13:33.156406+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 269,
+    "account": "zendiamondindia",
+    "type": "New post",
+    "detail": "New post published · DeJw8WMNuCG · uploaded 06 Oct 2026",
+    "caption": "Colour, cut and craftsmanship come together in a trio made to be noticed💍\n\nFrom the rich green of an emerald to the deep blue of a sapphire and the vivid allure of a ruby, each ring pairs a striking centre stone with rows of natural diamonds. Distinct in colour, exquisite in shape, and made to be styled your way.\n\nVisit us in-store or explore the collection online.\n\n#ZenDiamondIndia #NaturalDiamondJewellery",
+    "link": "https://www.instagram.com/p/DeJw8WMNuCG/",
+    "media_url": "https://instagram.famd15-2.fna.fbcdn.net/v/t51.82787-15/837537324_17975007930134848_7461975886366705101_n.heic?stp=dst-jpg_e35_tt6&_nc_cat=101&ig_cache_key=NDAwMTk0NDk5NzEyMzc3NjY0Ng%3D%3D.3-ccb7-5&ccb=7-5&_nc_sid=58cdad&efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHMuMTQ0MC5zZHIucmVndWxhcl9waG90by5DMyJ9&_nc_ohc=k__Fl8FoHhUQ7kNvwH0euf4&_nc_oc=Adq8uZuAmUC7PHoWRVKgYtV1pBOUisDsQSj9UzkoWeOOm34Aco94U5Ll1I7Wdwpcwqk&_nc_zt=23&_nc_ht=instagram.famd15-2.fna&_nc_gid=73YHPd0Uwvl1qgCoWVj-4A&_nc_ss=7b6a8&oh=00_AQPdaG9Zg1wtgnSfc_ZyJDRo2ehZWuZzJD4ygueVaRJU0g&oe=6AD7A683",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:17:12.165848+00:00",
+    "taken_at": 1791289044,
+    "detected": "2026-10-16T09:17:12.165848+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 270,
@@ -557,7 +603,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165907+00:00",
-    "taken_at": 1791464835
+    "taken_at": 1791464835,
+    "detected": "2026-10-16T09:17:12.165907+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 271,
@@ -571,7 +619,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165911+00:00",
-    "taken_at": 1791553057
+    "taken_at": 1791553057,
+    "detected": "2026-10-16T09:17:12.165911+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 272,
@@ -585,7 +635,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165913+00:00",
-    "taken_at": 1791610473
+    "taken_at": 1791610473,
+    "detected": "2026-10-16T09:17:12.165913+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 273,
@@ -599,7 +651,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165915+00:00",
-    "taken_at": 1791698692
+    "taken_at": 1791698692,
+    "detected": "2026-10-16T09:17:12.165915+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 274,
@@ -613,7 +667,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165917+00:00",
-    "taken_at": 1791807496
+    "taken_at": 1791807496,
+    "detected": "2026-10-16T09:17:12.165917+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 275,
@@ -627,7 +683,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165919+00:00",
-    "taken_at": 1791895640
+    "taken_at": 1791895640,
+    "detected": "2026-10-16T09:17:12.165919+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 276,
@@ -641,7 +699,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165921+00:00",
-    "taken_at": 1791980554
+    "taken_at": 1791980554,
+    "detected": "2026-10-16T09:17:12.165921+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 277,
@@ -655,7 +715,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.165923+00:00",
-    "taken_at": 1792067276
+    "taken_at": 1792067276,
+    "detected": "2026-10-16T09:17:12.165923+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 278,
@@ -669,7 +731,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:17:12.257170+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:17:12.257170+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 279,
@@ -683,7 +747,41 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.643545+00:00",
-    "taken_at": 1792128889
+    "taken_at": 1792128889,
+    "detected": "2026-10-16T09:18:21.643545+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 280,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · Dei2YryowTY · uploaded 16 Oct 2026",
+    "caption": "Every child has the potential to achieve something extraordinary. The right environment makes all the difference.\n\nAt The Mindcrest School, learning goes beyond textbooks, nurturing curiosity, creativity, confidence and leadership to prepare students for life beyond the classroom.\n\nFrom academics to sports, technology and experiential learning, every opportunity helps children explore their interests and discover their true potential.\n\nLooking for the right school for your child? Visit The Mindc",
+    "link": "https://www.instagram.com/reel/Dei2YryowTY/",
+    "media_url": "/media/code_Dei2YryowTY.jpg",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:18:21.643558+00:00",
+    "taken_at": 1792130811,
+    "detected": "2026-10-16T09:18:21.643558+00:00",
+    "date": "2026-10-16"
+  },
+  {
+    "id": 281,
+    "account": "iamsuratcitynews",
+    "type": "New reel",
+    "detail": "New reel published · DejDgKBRnmD · spotted 16 Oct 2026",
+    "caption": "Bollywood’s renowned choreographer Terence Lewis arrives in Surat, bringing star power and excitement to the city.\n[Terence Lewis, Bollywood Choreographer, Surat, Bollywood Dance]",
+    "link": "https://www.instagram.com/iamsuratcity/reel/DejDgKBRnmD/",
+    "media_url": "/media/code_DejDgKBRnmD.webp",
+    "person": "",
+    "old_text": "",
+    "new_text": "",
+    "detected_at": "2026-10-16T09:18:21.746875+00:00",
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746875+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 282,
@@ -697,7 +795,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746883+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746883+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 283,
@@ -711,7 +811,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746884+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746884+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 284,
@@ -725,7 +827,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746886+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746886+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 285,
@@ -739,7 +843,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746887+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746887+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 286,
@@ -753,7 +859,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746889+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746889+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 287,
@@ -767,7 +875,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:18:21.746890+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:18:21.746890+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 288,
@@ -781,7 +891,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:19:10.410309+00:00",
-    "taken_at": 1791813720
+    "taken_at": 1791813720,
+    "detected": "2026-10-16T09:19:10.410309+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 289,
@@ -795,7 +907,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364133+00:00",
-    "taken_at": 1791012445
+    "taken_at": 1791012445,
+    "detected": "2026-10-16T09:20:06.364133+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 290,
@@ -809,7 +923,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364154+00:00",
-    "taken_at": 1791206026
+    "taken_at": 1791206026,
+    "detected": "2026-10-16T09:20:06.364154+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 291,
@@ -823,7 +939,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364156+00:00",
-    "taken_at": 1791206158
+    "taken_at": 1791206158,
+    "detected": "2026-10-16T09:20:06.364156+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 292,
@@ -837,7 +955,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364157+00:00",
-    "taken_at": 1791446246
+    "taken_at": 1791446246,
+    "detected": "2026-10-16T09:20:06.364157+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 293,
@@ -851,7 +971,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364159+00:00",
-    "taken_at": 1791541880
+    "taken_at": 1791541880,
+    "detected": "2026-10-16T09:20:06.364159+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 294,
@@ -865,7 +987,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364162+00:00",
-    "taken_at": 1791606858
+    "taken_at": 1791606858,
+    "detected": "2026-10-16T09:20:06.364162+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 295,
@@ -879,7 +1003,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364163+00:00",
-    "taken_at": 1791689403
+    "taken_at": 1791689403,
+    "detected": "2026-10-16T09:20:06.364163+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 296,
@@ -893,7 +1019,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364165+00:00",
-    "taken_at": 1791696603
+    "taken_at": 1791696603,
+    "detected": "2026-10-16T09:20:06.364165+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 297,
@@ -907,7 +1035,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364166+00:00",
-    "taken_at": 1791775803
+    "taken_at": 1791775803,
+    "detected": "2026-10-16T09:20:06.364166+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 298,
@@ -921,7 +1051,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364167+00:00",
-    "taken_at": 1791864495
+    "taken_at": 1791864495,
+    "detected": "2026-10-16T09:20:06.364167+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 299,
@@ -935,7 +1067,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364168+00:00",
-    "taken_at": 1791874003
+    "taken_at": 1791874003,
+    "detected": "2026-10-16T09:20:06.364168+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 300,
@@ -949,7 +1083,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364170+00:00",
-    "taken_at": 1791888527
+    "taken_at": 1791888527,
+    "detected": "2026-10-16T09:20:06.364170+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 301,
@@ -963,7 +1099,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364171+00:00",
-    "taken_at": 1791959421
+    "taken_at": 1791959421,
+    "detected": "2026-10-16T09:20:06.364171+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 302,
@@ -977,7 +1115,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364173+00:00",
-    "taken_at": 1792035007
+    "taken_at": 1792035007,
+    "detected": "2026-10-16T09:20:06.364173+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 303,
@@ -991,7 +1131,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:20:06.364174+00:00",
-    "taken_at": 1792121405
+    "taken_at": 1792121405,
+    "detected": "2026-10-16T09:20:06.364174+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 304,
@@ -1005,7 +1147,9 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T09:47:31.153791+00:00",
-    "taken_at": 0
+    "taken_at": 0,
+    "detected": "2026-10-16T09:47:31.153791+00:00",
+    "date": "2026-10-16"
   },
   {
     "id": 305,
@@ -1019,6 +1163,8 @@
     "old_text": "",
     "new_text": "",
     "detected_at": "2026-10-16T10:18:06.562610+00:00",
-    "taken_at": 1792145538
+    "taken_at": 1792145538,
+    "detected": "2026-10-16T10:18:06.562610+00:00",
+    "date": "2026-10-16"
   }
 ]

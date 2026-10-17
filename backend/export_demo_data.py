@@ -45,7 +45,17 @@ export(User, "users.json")
 export(Target, "targets.json")
 export(Monitor, "monitors.json")
 export(MonitorTarget, "monitor_targets.json")
-export(Detection, "detections.json")
+
+# Detections: expose `detected` (ISO string) — DB column is detected_at,
+# frontend reads r.detected for charts and event rows.
+det_rows = rows_to_dicts(db.query(Detection).order_by(Detection.id).all())
+for r in det_rows:
+    r["detected"] = r.get("detected_at")
+    r["date"] = (r.get("detected_at") or "")[:10] or None
+with open(os.path.join(out_dir, "detections.json"), "w", encoding="utf-8") as f:
+    json.dump(det_rows, f, ensure_ascii=False, indent=2)
+print(f"✓ detections.json: {len(det_rows)} rows")
+
 export(AppLog, "logs.json")
 export(FollowingLink, "following_links.json")
 export(MediaItem, "media_items.json")
