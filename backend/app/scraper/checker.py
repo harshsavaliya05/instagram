@@ -87,13 +87,17 @@ def _progress_beat(beat, monitor_name: str, target_username: str, expected: int)
             return
         try:
             from .scheduler import STATUS
+            _exp = int(expected or 0)
+            _got = int(fetched)
             STATUS.following_progress = {
                 "monitor": monitor_name,
                 "target": target_username,
-                "fetched": int(fetched),
-                "expected": int(expected or 0),
+                "fetched": _got,
+                "expected": _exp,
+                "pct": int(_got * 100 / _exp) if _exp else 0,
+                "stalled": False,
             }
-            STATUS.phase_detail[monitor_name] = f"following list {int(fetched)}/{int(expected or 0)}"
+            STATUS.phase_detail[monitor_name] = f"following list {_got}/{_exp}"
         except Exception:
             pass
     return wrapped
@@ -176,16 +180,22 @@ def _prune_storage(db, target, keep_media: int = 3) -> None:
         pass
 
 
-def _baseline_acceptable(fetched_len: int, expected: int) -> bool:
-    """First-baseline acceptance: store when the fetch is effectively
-    complete. Instagram hides a sliver of large following lists (deactivated
-    or restricted accounts), so require 98% of the expected count instead of
-    a perfect match. A shortfall is recorded on the target, never faked.
+def _baseline_acceptable(fetched_len: int, expected: int, *, diff: bool = False) -> bool:
+    """Store when the fetch is effectively complete.
+
+    A FIRST baseline accepts 95% (or a shortfall of at most 2 accounts, which
+    covers the small profiles where Instagram hides one dead entry): Instagram
+    caps large lists, so waiting for a perfect match means scrolling forever.
+    A DIFF against an existing list stays stricter (98%) — there a short tail
+    would look like "unfollowed". The shortfall is always recorded on the
+    target in plain words, never faked.
     """
     if expected <= 0:
         return fetched_len > 0
-    tolerance = max(20, int(expected * 0.02))
-    return fetched_len >= expected - tolerance
+    if fetched_len >= expected - 2:
+        return True
+    pct = 98 if diff else 95
+    return fetched_len * 100 >= expected * pct
 
 
 def backoff_active(monitor_name: str) -> bool:
@@ -649,6 +659,30 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         if _off >= 600:
                             break
                     following_list = sorted(_collected)
+                    if _stalled:
+                        # The list stopped growing: no more data is coming
+                        # (Instagram caps big lists). Publish the stopped state
+                        # so the page drops the ticking stopwatch and says what
+                        # is really happening while the check saves what it got.
+                        _got = len(following_list)
+                        _exp = int(expected_following or 0)
+                        _pct = int(_got * 100 / _exp) if _exp else 0
+                        try:
+                            from .scheduler import STATUS as _ST
+
+                            _ST.following_progress = {
+                                "monitor": monitor_name,
+                                "target": username,
+                                "fetched": _got,
+                                "expected": _exp,
+                                "pct": _pct,
+                                "stalled": True,
+                            }
+                            _ST.phase_detail[monitor_name] = (
+                                f"list stopped at {_got}/{_exp} ({_pct}%) · saving what we have…"
+                            )
+                        except Exception:
+                            pass
                     await page.keyboard.press("Escape")
             except Exception:
                 pass
@@ -1542,34 +1576,29 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             total_fing = 0
 
                         _first_baseline = not active_links
-                        # First list ever: Instagram hides a sliver of huge
-                        # lists (dead/restricted accounts), so 98% is accepted
-                        # and the shortfall is stated on the target. With an
-                        # existing baseline the diff must be complete, or a
-                        # partial scroll would fake unfollows.
-                        # Same 98% rule for a diff as for a first baseline:
-                        # Instagram hides a sliver of big lists, so demanding
-                        # an exact match would retry forever and never store
-                        # anything. A genuinely partial scroll (far below
-                        # 98%) is still rejected, and the mass-diff guard
-                        # still protects the unfollow side.
-                        _ok_list = _baseline_acceptable(len(fresh_following), total_fing)
-                        # Instagram caps some lists: the scroll goes quiet and
-                        # the missing tail can never be rendered. Storing what
-                        # we really saw beats retrying forever — the shortfall
-                        # is stated on the target in plain words.
-                        if (not _ok_list and _first_baseline
-                                and fb.get("scroll_stalled") and total_fing > 0
-                                and len(fresh_following) >= int(total_fing * 0.95)):
-                            _ok_list = True
+                        # First list ever: Instagram caps big lists, so 95% is
+                        # accepted and the shortfall is stated on the target in
+                        # plain words. A diff against an existing list stays
+                        # stricter (98%): there a missing tail would read as
+                        # "unfollowed". Below the bar we store NOTHING and say
+                        # why — never a half list dressed up as truth.
+                        _ok_list = _baseline_acceptable(
+                            len(fresh_following), total_fing, diff=not _first_baseline
+                        )
                         if not _ok_list:
                             # Partial scroll: fiction risk. Save nothing, fire
                             # nothing, cool down, retry next cycle. The reason
                             # is recorded so the admin always knows WHY.
                             _follow_cooldown_until[target.id] = time.time() + 3600
                             _follow_suspect.pop(target.id, None)
+                            _pct = (
+                                int(len(fresh_following) * 100 / total_fing)
+                                if total_fing else 0
+                            )
                             events_list.append(
-                                f"Following list incomplete ({len(fresh_following)}/{total_fing or '?'}), retry next cycle"
+                                f"Following list too short ({len(fresh_following)}/{total_fing or '?'}"
+                                + (f" · {_pct}%" if total_fing else "")
+                                + "), not stored · retry next cycle"
                             )
                         else:
                             fresh_users: dict[str, str] = {}
@@ -1929,12 +1958,12 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     # Re-fetch only when the stored list is NOT close to the page count.
     # A 1970-of-2010 list is complete for our purposes (Instagram hides the
     # rest); exact equality would re-fetch 40+ API pages EVERY cycle.
-    if active and not _baseline_acceptable(len(active), expected) and not cooled:
+    if active and not _baseline_acceptable(len(active), expected, diff=True) and not cooled:
         _set_phase(monitor_name, "following")
         _park(db)  # following scroll can take minutes: free the connection
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
-        if not _baseline_acceptable(len(live), expected):
+        if not _baseline_acceptable(len(live), expected, diff=True):
             # Incomplete scroll: any diff would be fiction. Save nothing,
             # fire nothing, try again later. Reason recorded for the admin.
             _follow_cooldown_until[tid] = time.time() + 3600

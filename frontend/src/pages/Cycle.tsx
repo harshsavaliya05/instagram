@@ -22,7 +22,14 @@ type CycleOut = {
   backoffs?: Record<string, number>;
 };
 
-type FpIn = { monitor?: string; target?: string; fetched?: number; expected?: number };
+type FpIn = {
+  monitor?: string;
+  target?: string;
+  fetched?: number;
+  expected?: number;
+  pct?: number;
+  stalled?: boolean;
+};
 
 type SchedOut = {
   running: boolean;
@@ -243,7 +250,7 @@ export function Cycle() {
                                       : phaseHere}
                         </span>
                       )}
-                      {live && sinceHere > 0 && (
+                      {live && sinceHere > 0 && !(fp?.stalled && (fp.monitor === p.monitor || fp.target === curHere)) && (
                         <span className="tabular-nums text-muted-foreground/80">
                           {fmtElapsed(sinceHere)}
                         </span>
@@ -258,17 +265,24 @@ export function Cycle() {
                   {live && fp && (fp.monitor === p.monitor || fp.target === curHere) && fp.expected > 0 && (
                     <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
                       <div className="flex items-center justify-between font-mono text-[11px]">
-                        <span className="text-muted-foreground">Following fetched</span>
+                        <span className="text-muted-foreground">
+                          {fp.stalled ? "Following · stopped" : "Following fetched"}
+                        </span>
                         <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
-                          {fp.fetched}/{fp.expected} · {Math.min(100, Math.round((fp.fetched / fp.expected) * 100))}%
+                          {fp.fetched}/{fp.expected} · {fp.pct ?? Math.min(100, Math.round(((fp.fetched || 0) / fp.expected) * 100))}%
                         </span>
                       </div>
                       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
                         <div
-                          className="h-full rounded-full bg-emerald-500 transition-all"
-                          style={{ width: `${Math.min(100, (fp.fetched / fp.expected) * 100)}%` }}
+                          className={cn("h-full rounded-full transition-all", fp.stalled ? "bg-amber-500" : "bg-emerald-500")}
+                          style={{ width: `${Math.min(100, ((fp.fetched || 0) / fp.expected) * 100)}%` }}
                         />
                       </div>
+                      {fp.stalled && (
+                        <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                          list capped · {fp.expected - (fp.fetched || 0)} hidden by Instagram · saving what we have…
+                        </p>
+                      )}
                     </div>
                   )}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
