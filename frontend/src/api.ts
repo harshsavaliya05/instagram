@@ -48,8 +48,6 @@ const DEMO_MAP: Record<string, string> = {
   "/following_links": "following_links",
   "/media_items": "media_items",
   "/logs": "logs",
-  "/data/activity": "detections",
-  "/activity": "detections",
 };
 
 export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
