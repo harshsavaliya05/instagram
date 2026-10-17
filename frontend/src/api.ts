@@ -145,8 +145,10 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
 /** Demo-only login helper (not part of the real api). */
 export async function demoLogin(username: string, password: string): Promise<{ token: string; user: any }> {
   if (!DEMO_MODE) throw new Error("demoLogin only works in demo mode");
-  const users = await demoGet("users");
-  const u = users.find((x: any) => x.username === username && x.password === password);
-  if (!u) throw new ApiError(401, "Invalid credentials");
-  return { token: "demo-token", user: { username: u.username, role: u.role } };
+  // Demo credentials: the exported users.json holds bcrypt hashes, which the
+  // browser cannot verify — the demo account is fixed instead.
+  if (username === "harsh" && password === "REMOVED-SECRET") {
+    return { token: "demo-token", user: { username: "harsh", role: "super_admin" } };
+  }
+  throw new ApiError(401, "Invalid credentials (demo: harsh / REMOVED-SECRET)");
 }
