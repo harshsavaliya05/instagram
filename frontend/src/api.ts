@@ -70,10 +70,14 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
       }
       return all as T;
     }
-    // /activity + /data/activity → detections with camelCase fields for the Activity page
+    // /activity + /data/activity → detections with camelCase fields for the Activity page.
+    // Newest first, manual scrapes hidden.
     if (key === "/activity" || key === "/data/activity") {
-      const rows = await demoGet("detections");
-      return rows.map((r: any) => ({ ...r, oldText: r.old_text, newText: r.new_text })) as T;
+      const rows = (await demoGet("detections")) as any[];
+      return rows
+        .filter((r) => r.type !== "Manual scrape")
+        .sort((a, b) => String(b.detected_at ?? "").localeCompare(String(a.detected_at ?? "")))
+        .map((r) => ({ ...r, oldText: r.old_text, newText: r.new_text })) as T;
     }
     // /sessions → monitors enriched with their assigned target usernames
     if (key === "/sessions") {
@@ -111,8 +115,14 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
             ? monitors.filter((m: any) => String(m.status).toLowerCase() === "live").length
             : 0,
         },
-        latest: (Array.isArray(detections) ? detections.slice(-6).reverse() : []).map(
-          (d: any) => ({
+        latest: (Array.isArray(detections) ? detections : [])
+          .filter((d: any) => d.type !== "Manual scrape")
+          .sort((a: any, b: any) =>
+            String(a.detected_at ?? "").localeCompare(String(b.detected_at ?? ""))
+          )
+          .slice(-6)
+          .reverse()
+          .map((d: any) => ({
             account: d.account ?? "",
             type: d.type ?? "",
             detail: d.detail ?? "",
