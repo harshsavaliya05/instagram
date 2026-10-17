@@ -211,6 +211,45 @@ async def _probe_login_wall(ctx) -> bool | None:
             pass
 
 
+def _dlg_pause(state: dict, lo: float = 4.0, hi: float = 9.0) -> float:
+    """Random wait for the following-dialog flow (default 4-9s), never
+    repeating the previous value — shared by the dialog opener and the
+    scroll loop so the whole rhythm looks hand-driven."""
+    import random as _rand
+
+    v = round(_rand.uniform(lo, hi), 2)
+    if abs(v - state.get("last", 0.0)) < 1.0:
+        v = round(min(hi, v + 1.3), 2)
+    state["last"] = v
+    return v
+
+
+async def _move_cursor(page, moves: int = 2) -> None:
+    """Real mouse drift inside the viewport: never the same spot twice, with
+    random pauses and the occasional small wheel nudge (which scrolls the
+    dialog itself when the cursor happens to sit over it)."""
+    import random as _rand
+
+    try:
+        vp = page.viewport_size or {"width": 1280, "height": 800}
+        w, h = float(vp["width"]), float(vp["height"])
+        last = None
+        for _ in range(max(1, moves)):
+            x = w * _rand.uniform(0.12, 0.88)
+            y = h * _rand.uniform(0.12, 0.85)
+            if last is not None and abs(x - last[0]) < 60 and abs(y - last[1]) < 60:
+                x = w * _rand.uniform(0.12, 0.88)
+                y = h * _rand.uniform(0.12, 0.85)
+            last = (x, y)
+            await page.mouse.move(x, y)
+            await asyncio.sleep(_rand.uniform(0.25, 1.1))
+            if _rand.random() < 0.45:
+                await page.mouse.wheel(0, _rand.randint(-160, 240))
+                await asyncio.sleep(_rand.uniform(0.2, 0.7))
+    except Exception:
+        pass
+
+
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
                      anchor_codes: list | None = None, beat=None,
@@ -231,15 +270,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     import re as _re
 
     async def _slow_pause(state: dict) -> None:
-        import random as _rand
-
         # Following-dialog scrolling rhythm: 4-9s random, never the same
         # value twice in a row (the dialog is the slow, human-looking part).
-        pause = round(_rand.uniform(4.0, 9.0), 2)
-        if abs(pause - state.get("last", 0.0)) < 0.35:
-            pause = round(min(9.0, pause + 0.7), 2)
-        state["last"] = pause
-        await asyncio.sleep(pause)
+        await asyncio.sleep(_dlg_pause(state, 4.0, 9.0))
 
     page = await ctx.new_page()
     gql_seen: list = []
@@ -353,12 +386,36 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         else:
             try:
                 await _slow_pause(pause_state)  # human beat before opening
-                clicked = await page.evaluate("""() => {
-                    const links = Array.from(document.querySelectorAll('header a'));
-                    const f = links.find(a => a.innerText && a.innerText.toLowerCase().includes('following'));
-                    if (f) { f.click(); return true; }
-                    return false;
-                }""")
+                # Robust open: href selector first (locale-proof), then the
+                # visible "following" text. Retried, because a profile that
+                # is still painting can miss the very first click.
+                clicked = False
+                for _try in range(3):
+                    try:
+                        clicked = bool(await page.evaluate("""() => {
+                            const top = (a) => {
+                                const r = a.getBoundingClientRect();
+                                return r.top >= 0 && r.top < 460 && r.width > 0;
+                            };
+                            let f = Array.from(document.querySelectorAll('header a[href*="/following"]')).find(top);
+                            if (!f) {
+                                f = Array.from(document.querySelectorAll('header a, header button, main a[href*="/following"]'))
+                                    .find(a => (a.innerText || '').toLowerCase().includes('following') && top(a));
+                            }
+                            if (f) { f.click(); return true; }
+                            return false;
+                        }"""))
+                    except Exception:
+                        clicked = False
+                    if clicked:
+                        await _move_cursor(page, 2)  # real cursor, then let it paint
+                        try:
+                            await page.wait_for_selector('div[role="dialog"]', timeout=12000)
+                            break
+                        except Exception:
+                            clicked = False
+                    if _try < 2:
+                        await asyncio.sleep(_dlg_pause(pause_state, 2.0, 5.0))
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
                     from .human import roll_blocks, roll_bools, roll_fracs, roll_seq
@@ -452,6 +509,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             }),
                             timeout=180,
                         )
+                        # Cursor keeps drifting between scroll chunks, exactly
+                        # like someone reading the list.
+                        await _move_cursor(page, 2)
                         if not isinstance(_res, dict) or not _res.get("ok"):
                             break
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
@@ -460,7 +520,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             break
                         if len(_collected) <= _dprev:
                             _dstall += 1
-                            if _dstall >= 8:
+                            if _dstall >= 3:
                                 break
                         else:
                             _dstall = 0
@@ -911,6 +971,14 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     _session_ok_until[monitor_name] = time.time() + SESSION_PROBE_TTL
             _set_phase(monitor_name, "profile")
             _set_detail(monitor_name, "reading profile…")
+            # Big account with no baseline yet: 40+ JSON pages in a row is
+            # exactly the burst that earns a 429. Harvest the first following
+            # list with the human page scroll instead — one page load, slow
+            # random scrolling, live digits on screen. (Routed through the
+            # existing rate-limit handler so there is one code path only.)
+            _has_base_now = db.query(FollowingLink).filter_by(target_id=target.id).count() > 0
+            if not _has_base_now and parse_count(target.following or "") >= 300:
+                raise IgRateLimit("large first baseline: using human page scroll")
             try:
                 fresh = await fetch_profile(ctx, tuname)
             except IgNotFound:
@@ -1341,7 +1409,18 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         except Exception:
                             total_fing = 0
 
-                        if not _following_list_complete(len(fresh_following), total_fing):
+                        _first_baseline = not active_links
+                        # First list ever: Instagram hides a sliver of huge
+                        # lists (dead/restricted accounts), so 98% is accepted
+                        # and the shortfall is stated on the target. With an
+                        # existing baseline the diff must be complete, or a
+                        # partial scroll would fake unfollows.
+                        _ok_list = (
+                            _baseline_acceptable(len(fresh_following), total_fing)
+                            if _first_baseline
+                            else _following_list_complete(len(fresh_following), total_fing)
+                        )
+                        if not _ok_list:
                             # Partial scroll: fiction risk. Save nothing, fire
                             # nothing, cool down, retry next cycle. The reason
                             # is recorded so the admin always knows WHY.
@@ -1359,7 +1438,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 # First complete list ever: baseline only.
                                 for k, u in fresh_users.items():
                                     db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
-                                events_list.append(f"Following baseline: {len(fresh_users)} tracked")
+                                if total_fing and len(fresh_users) < total_fing:
+                                    events_list.append(
+                                        f"Following baseline: {len(fresh_users)} tracked "
+                                        f"({total_fing} on page, {total_fing - len(fresh_users)} hidden by Instagram)"
+                                    )
+                                else:
+                                    events_list.append(f"Following baseline: {len(fresh_users)} tracked")
                             else:
                                 prev_map = {l.followed_username.lower(): l for l in active_links}
                                 gone = [l for k, l in prev_map.items() if k not in fresh_users]
