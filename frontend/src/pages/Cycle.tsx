@@ -14,6 +14,8 @@ type CycleOut = {
   heartbeat_age_sec: number;
   stalled: boolean;
   following_progress?: FpIn;
+  following_saved?: FpSave;
+  following_saves?: FpSave[];
   phase?: string;
   phases?: Record<string, string>;
   phase_detail?: Record<string, string>;
@@ -29,6 +31,16 @@ type FpIn = {
   expected?: number;
   pct?: number;
   stalled?: boolean;
+};
+
+type FpSave = {
+  monitor?: string;
+  target?: string;
+  saved?: number;
+  expected?: number;
+  pct?: number;
+  hidden?: number;
+  at?: string;
 };
 
 type SchedOut = {
@@ -189,6 +201,34 @@ export function Cycle() {
               next target in {fmtLeft(c!.rest_until ?? 0)}
             </span>
           </p>
+        )}
+        {(sched?.following_saves?.length ?? 0) > 0 && (
+          <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 px-4 py-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              Following list saved to database
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {sched!.following_saves!.map((s, i) => (
+                <li
+                  key={`${s.target}-${s.at}-${i}`}
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
+                >
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                    ✓ {s.target}
+                  </span>
+                  <span>
+                    {s.saved}/{s.expected} saved ({s.pct}%)
+                  </span>
+                  {!!s.hidden && (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      {s.hidden} not shown by Instagram
+                    </span>
+                  )}
+                  <span className="ml-auto">{s.at}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {(c?.plan.length ?? 0) > 0 && (
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">

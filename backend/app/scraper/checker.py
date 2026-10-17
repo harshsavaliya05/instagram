@@ -103,6 +103,36 @@ def _progress_beat(beat, monitor_name: str, target_username: str, expected: int)
     return wrapped
 
 
+def _publish_save(monitor_name: str, target_username: str, saved: int, expected: int) -> None:
+    """Record a REAL save so the Cycle page can show it.
+
+    Digits only ever move while the list is being collected; without an
+    explicit "saved" line the admin cannot tell whether the pages actually hit
+    the database. Called after a successful commit, never before.
+    """
+    try:
+        from .scheduler import STATUS as _ST
+
+        _exp = int(expected or 0)
+        rec = {
+            "monitor": monitor_name,
+            "target": target_username,
+            "saved": int(saved),
+            "expected": _exp,
+            "pct": int(saved * 100 / _exp) if _exp else 0,
+            "hidden": max(0, _exp - int(saved)),
+            "at": datetime.now(IST).strftime("%H:%M"),
+        }
+        _ST.following_saved = rec
+        keep = [
+            r for r in getattr(_ST, "following_saves", [])
+            if r.get("target") != target_username
+        ]
+        _ST.following_saves = ([rec] + keep)[:4]
+    except Exception:
+        pass
+
+
 def _set_phase(monitor_name: str, name: str) -> None:
     """Broadcast this monitor's check stage so the Cycle page can label the
     wait: profile → posts → following. Never raises — purely informational."""
@@ -550,6 +580,8 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         # MUST exist even when the dialog never opened (a missing init here
         # crashed every fallback check with UnboundLocalError).
         _stalled = False
+        # (save record for the Cycle page is created in _check_inner, which
+        # owns the commit that actually lands the following rows)
         pause_state = {"last": 0.0}
         if not need_list:
             pass  # count unchanged: list stays untouched this cycle
@@ -599,6 +631,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
+                    _cfail = 0
                     _stalled = False
                     _dprev = -1
                     _off = 0
@@ -628,17 +661,42 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 }
                             except Exception:
                                 pass
-                        _res = await asyncio.wait_for(
-                            page.evaluate(_CHUNK, {
-                                "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
-                                "ups": _ups, "off": _off, "rounds": 5,
-                            }),
-                            timeout=180,
-                        )
+                        try:
+                            _res = await asyncio.wait_for(
+                                page.evaluate(_CHUNK, {
+                                    "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
+                                    "ups": _ups, "off": _off, "rounds": 5,
+                                }),
+                                timeout=180,
+                            )
+                        except Exception as _chunk_exc:
+                            # Instagram sometimes freezes the dialog for minutes.
+                            # One bad chunk must NOT throw away a 20-minute
+                            # harvest: retry in place (the dialog keeps its
+                            # scroll position, so the retry continues where it
+                            # stopped) and log every failure — never silent.
+                            _cfail += 1
+                            _fallback_note(
+                                username,
+                                f"scroll chunk {_cfail}/3 failed at {len(_collected)}"
+                                + (f"/{expected_following}" if expected_following else "")
+                                + f": {type(_chunk_exc).__name__}: {_chunk_exc}",
+                            )
+                            if _cfail >= 3:
+                                _stalled = True
+                                break
+                            await asyncio.sleep(4.0 + random.random() * 5.0)
+                            continue
+                        _cfail = 0
                         # Cursor keeps drifting between scroll chunks, exactly
                         # like someone reading the list.
                         await _move_cursor(page, 2)
                         if not isinstance(_res, dict) or not _res.get("ok"):
+                            _fallback_note(
+                                username,
+                                f"following dialog ended early at {len(_collected)}"
+                                + (f"/{expected_following}" if expected_following else ""),
+                            )
                             break
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
                         _off += 5
@@ -686,8 +744,15 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         except Exception:
                             pass
                     await page.keyboard.press("Escape")
-            except Exception:
-                pass
+            except Exception as _dlg_exc:
+                # Never silent: a dead dialog must not look like "Instagram had
+                # nothing". Include where we stopped so the next retry is clear.
+                _fallback_note(
+                    username,
+                    f"following dialog failed at {len(following_list)}"
+                    + (f"/{expected_following}" if expected_following else "")
+                    + f": {type(_dlg_exc).__name__}: {_dlg_exc}",
+                )
 
         if expected_following > 0 and len(following_list) > expected_following:
             following_list = following_list[:expected_following]
@@ -1106,6 +1171,11 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
         return f"{tuname}: invalid username, skipped"
 
     db = SessionLocal()
+    # Set only after the following list is really stored (inside the big
+    # try below); published after the commit so the Cycle page can show a true
+    # "saved" line. Initialised here because a missing init would raise
+    # UnboundLocalError on every check that stores no following list.
+    _save_rec: tuple[int, int] | None = None
     try:
         target = db.query(Target).filter_by(username=tuname).first()
         if target is None:
@@ -1666,6 +1736,9 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 for k, u in fresh_users.items():
                                     if k not in have:
                                         db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
+                            # Real save happened (committed just below): the
+                            # Cycle page will show this once the commit lands.
+                            _save_rec = (len(fresh_users), total_fing)
 
                     target.last_check = _stamp()
                     target.last_activity = (
@@ -1698,6 +1771,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             monitor.status = "Live"
                     _prune_storage(db, target)  # latest 3 posts + current following only
                     db.commit()
+                    if _save_rec is not None:
+                        _publish_save(monitor_name, tuname, _save_rec[0], _save_rec[1])
                 except Exception:
                     db.rollback()
                 _fail_count.pop(monitor_name, None)

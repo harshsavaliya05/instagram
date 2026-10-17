@@ -71,6 +71,10 @@ class SchedulerStatus:
     heartbeat: float = 0.0  # last sign of life inside the cycle
     # Live following-fetch counter for the Cycle page ("855/2010" digits).
     following_progress: dict = field(default_factory=dict)
+    # Latest following-list save (target/saved/expected/pct/hidden/at) and the
+    # recent history, so the Cycle page can prove the data really was stored.
+    following_saved: dict = field(default_factory=dict)
+    following_saves: list = field(default_factory=list)
     # Per-monitor stage: profile / posts / following / cooling down ~Xm.
     phases: dict = field(default_factory=dict)
     # Live digits for that stage, e.g. {"Monitor 01": "posts scanned 139"}.
