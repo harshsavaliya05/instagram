@@ -238,7 +238,9 @@ export function Cycle() {
                                   ? "posts check"
                                   : phaseHere === "following"
                                     ? "following list"
-                                    : phaseHere}
+                                    : phaseHere === "scroll"
+                                      ? "page scroll (human)"
+                                      : phaseHere}
                         </span>
                       )}
                       {live && sinceHere > 0 && (

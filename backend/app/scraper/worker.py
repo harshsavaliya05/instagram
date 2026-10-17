@@ -185,6 +185,37 @@ async def run_cycle(reason: str) -> str:
         STATUS.done = []
         STATUS.heartbeat = time.time()
 
+        async def _stall_watch() -> None:
+            """Every 30s, if a stage has been running way too long, write all
+            asyncio task stacks to /tmp/stall.log. This is the honest answer
+            to 'where is it stuck?' — no guessing, no sudo needed."""
+            while True:
+                await asyncio.sleep(30)
+                now = time.time()
+                hot = [
+                    (m, int(now - since))
+                    for m, since in (STATUS.phase_since or {}).items()
+                    if since and now - since > 150
+                ]
+                if not hot:
+                    continue
+                try:
+                    with open("/tmp/stall.log", "a", encoding="utf-8") as fh:
+                        fh.write(f"\n== {datetime.now(IST):%H:%M:%S} STUCK {hot} ==\n")
+                        for t in asyncio.all_tasks():
+                            if t is asyncio.current_task():
+                                continue
+                            frames = t.get_stack()
+                            where = " <- ".join(
+                                f"{f.f_code.co_filename.split('/')[-1]}:{f.f_lineno}:{f.f_code.co_name}"
+                                for f in frames[-5:]
+                            )
+                            fh.write(f"{t.get_name()}: {where or '(no python frame)'}\n")
+                except Exception:
+                    pass
+
+        _watch_task = asyncio.create_task(_stall_watch())
+
         async def _gap(sec: float) -> None:
             STATUS.heartbeat = time.time()
             # Human-paced rest between two targets. Publish the deadline so
@@ -272,6 +303,10 @@ async def run_cycle(reason: str) -> str:
         await asyncio.to_thread(_db_log, "warn", f"Cycle failed: {exc!r}"[:500])
         return f"error: {exc!r}"
     finally:
+        try:
+            _watch_task.cancel()
+        except Exception:
+            pass
         STATUS.cycle_active = False
         STATUS.current_monitor = ""
         STATUS.current_target = ""

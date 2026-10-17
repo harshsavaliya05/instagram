@@ -103,10 +103,23 @@ async def _csrf(ctx: BrowserContext) -> str:
     stamp, val = _csrf_cache.get(key, (0.0, ""))
     if val and time.monotonic() - stamp < CSRF_TTL_SEC:
         return val
+    _log_api(-1, 0.0, "csrf -> reading cookies")
     cookies = await ctx.cookies()
+    _log_api(-1, 0.0, "csrf -> cookies ok")
     val = next((c["value"] for c in cookies if c.get("name") == "csrftoken"), "")
     _csrf_cache[key] = (time.monotonic(), val)
     return val
+
+
+async def _log_api(status: int, secs: float, path: str) -> None:
+    """Append every API round-trip to /tmp/ig_api.log — the ground truth for
+    "is the API working". Slow or throttled calls are the ones we chase."""
+    try:
+        from datetime import datetime as _dt
+        with open("/tmp/ig_api.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{_dt.now():%H:%M:%S} {status:>4} {secs:6.2f}s {path}\n")
+    except Exception:
+        pass
 
 
 async def _api_get(ctx: BrowserContext, path: str, params: dict | None = None) -> tuple[int, dict | list | None]:
@@ -129,18 +142,28 @@ async def _api_get(ctx: BrowserContext, path: str, params: dict | None = None) -
     ):
         raise IgError("refused: only /api/v1/* paths may be fetched")
     csrf = await _csrf(ctx)
+    _log_api(-1, 0.0, f"{path} -> csrf-ok")
     last_status = 0
     for attempt in range(MAX_RETRIES + 1):
         try:
+            t0 = time.monotonic()
+            _log_api(-1, 0.0, f"{path} -> sending")
             # Slot guards CONCURRENT network ops only — all human pauses
             # (gaps, story waits) sleep outside it so monitors never stall.
             async with work_slot:
-                resp = await ctx.request.get(
-                    BASE + path,
-                    params=params or {},
-                    headers=_base_headers(csrf),
-                    timeout=TIMEOUT_MS,
+                # Hard Python-side deadline: Playwright's own timeout has been
+                # seen to sit forever on a wedged context, and a check that
+                # hangs burns the whole cycle. This abort releases the slot.
+                resp = await asyncio.wait_for(
+                    ctx.request.get(
+                        BASE + path,
+                        params=params or {},
+                        headers=_base_headers(csrf),
+                        timeout=TIMEOUT_MS,
+                    ),
+                    timeout=(TIMEOUT_MS / 1000.0) + 5.0,
                 )
+            _log_api(resp.status, time.monotonic() - t0, path)
             last_status = resp.status
             if resp.status == 200:
                 try:
@@ -171,7 +194,8 @@ async def _api_get(ctx: BrowserContext, path: str, params: dict | None = None) -
                 await _hp("api-retry", 2.0, 5.0)
         except (IgAuthError, IgRateLimit, IgNotFound):
             raise
-        except Exception:
+        except Exception as exc:
+            _log_api(0, time.monotonic() - t0, f"{path} EXC:{type(exc).__name__}")
             if attempt < MAX_RETRIES:
                 from .human import pause as _hp2
 

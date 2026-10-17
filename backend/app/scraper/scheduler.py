@@ -160,7 +160,9 @@ def fit_gap(gap_min: int, gap_max: int, remaining_min: float, remaining_targets:
     from .human import roll as _roll
 
     if gap_max > gap_min:
-        return _roll("target-gap", float(gap_min), float(gap_max))
+        # min_sep: consecutive gaps must look clearly different (3.1 → 6.4 →
+        # 4.2), never two near-identical 5-minute rests in a row.
+        return _roll("target-gap", float(gap_min), float(gap_max), min_sep=1.5)
     return float(gap_min)
 
 

@@ -48,7 +48,7 @@ from .ig_client import (
 )
 from .scheduler import IST
 
-CHECK_TIMEOUT_SEC = 10800  # one target may take up to 3h on huge slow scrolls; never kill real work
+CHECK_TIMEOUT_SEC = 2700  # one target: long page scrolls allowed, hangs are not
 FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 # delete+new pair (net-zero count) can never hide longer than ~1h
 
@@ -213,7 +213,8 @@ async def _probe_login_wall(ctx) -> bool | None:
 
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
-                     anchor_codes: list | None = None, beat=None) -> dict | None:
+                     anchor_codes: list | None = None, beat=None,
+                     monitor_name: str = "") -> dict | None:
     """Light page scrape when the JSON API is 429-throttled.
 
     Following-list protocol (strict): private accounts are never touched.
@@ -242,7 +243,12 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     gql_seen: list = []
     try:
         page.on("response", lambda r: gql_seen.append(r) if "graphql" in (r.url or "") else None)
-        await page.goto(f"{BASE}/{username}/", wait_until="domcontentloaded", timeout=30000)
+        await page.set_default_timeout(30000)
+        # Hard deadline: a wedged browser must never eat the whole cycle.
+        await asyncio.wait_for(
+            page.goto(f"{BASE}/{username}/", wait_until="domcontentloaded", timeout=30000),
+            timeout=45,
+        )
         from .human import pause as _hpause3
 
         await _hpause3("page-load", 4.0, 7.0)
@@ -430,10 +436,20 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 beat()
                             except Exception:
                                 pass
-                        _res = await page.evaluate(_CHUNK, {
-                            "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
-                            "ups": _ups, "off": _off, "rounds": 10,
-                        })
+                        if monitor_name:
+                            _set_phase(monitor_name, "scroll")
+                            _set_detail(
+                                monitor_name,
+                                f"scrolling following list… {len(_collected)}"
+                                + (f"/{expected_following}" if expected_following else ""),
+                            )
+                        _res = await asyncio.wait_for(
+                            page.evaluate(_CHUNK, {
+                                "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
+                                "ups": _ups, "off": _off, "rounds": 10,
+                            }),
+                            timeout=180,
+                        )
                         if not isinstance(_res, dict) or not _res.get("ok"):
                             break
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
@@ -1025,6 +1041,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     stored_posts=target.posts or 0,
                     anchor_codes=_anchor_codes[:3],
                     beat=beat,
+                    monitor_name=monitor_name,
                 )
             except IgAuthError:
                 raise  # proven dead session: must reach the handler below,
@@ -1441,6 +1458,15 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
             return f"{tuname}: {type(exc).__name__}"
     finally:
         db.close()
+        # ALWAYS return the browser context to the pool. Leaking it on an
+        # error path meant the next check re-used a wedged context and hung
+        # for minutes inside the first call (no API log, no error, no data).
+        _rel = locals().get("release")
+        if _rel is not None:
+            try:
+                await _rel(monitor_name)
+            except Exception:
+                pass
 
 
 def _park(db) -> None:

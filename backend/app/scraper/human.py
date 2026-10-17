@@ -12,19 +12,22 @@ import random
 _last: dict[str, float] = {}
 
 
-def roll(key: str, lo: float, hi: float) -> float:
+def roll(key: str, lo: float, hi: float, min_sep: float | None = None) -> float:
     """Random value in [lo, hi], guaranteed different from the last roll.
 
     The RESULT is verified against the previous value (up to 12 fresh
     attempts, then a mirrored fallback) — a single blind shift can still
     land next to the previous value, so shifting without verifying proves
-    nothing. Minimum separation scales with the range.
+    nothing. Minimum separation scales with the range, or use min_sep to
+    force a visibly different number (target gaps: 3 → 6 → 4, never 5.0/5.2).
     """
     if hi <= lo:
         v = round(lo, 2)
         _last[key] = v
         return v
-    thr = min(max(0.05, (hi - lo) * 0.05), (hi - lo) / 2.0 or 0.05)
+    base = min(max(0.05, (hi - lo) * 0.05), (hi - lo) / 2.0 or 0.05)
+    thr = max(base, float(min_sep)) if min_sep else base
+    thr = min(thr, (hi - lo) * 0.9 or base)
     prev = _last.get(key)
     v = round(random.uniform(lo, hi), 2)
     for _ in range(12):
