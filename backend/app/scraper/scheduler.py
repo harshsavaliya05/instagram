@@ -203,8 +203,9 @@ async def run_monitor_cycle(
 
 
 def build_mapping(monitors: list[dict], max_per_monitor: int = 5) -> dict[str, list[str]]:
-    """Fixed 5-targets-per-monitor mapping (deterministic, alphabetical fill)."""
+    """Fixed 5-targets-per-monitor mapping, in the order the snapshot built
+    (quick accounts first, long first-baseline harvests last)."""
     mapping: dict[str, list[str]] = {}
     for m in monitors:
-        mapping[m["name"]] = sorted(m.get("targets", []))[:max_per_monitor]
+        mapping[m["name"]] = list(m.get("targets", []))[:max_per_monitor]
     return mapping

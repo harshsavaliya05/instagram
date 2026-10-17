@@ -1543,11 +1543,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         # and the shortfall is stated on the target. With an
                         # existing baseline the diff must be complete, or a
                         # partial scroll would fake unfollows.
-                        _ok_list = (
-                            _baseline_acceptable(len(fresh_following), total_fing)
-                            if _first_baseline
-                            else _following_list_complete(len(fresh_following), total_fing)
-                        )
+                        # Same 98% rule for a diff as for a first baseline:
+                        # Instagram hides a sliver of big lists, so demanding
+                        # an exact match would retry forever and never store
+                        # anything. A genuinely partial scroll (far below
+                        # 98%) is still rejected, and the mass-diff guard
+                        # still protects the unfollow side.
+                        _ok_list = _baseline_acceptable(len(fresh_following), total_fing)
                         # Instagram caps some lists: the scroll goes quiet and
                         # the missing tail can never be rendered. Storing what
                         # we really saw beats retrying forever — the shortfall
@@ -1920,7 +1922,10 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     active = [l for l in last_links if not l.removed]
     cooled = _follow_cooldown_until.get(tid, 0.0) > time.time()
     expected = max(0, fresh.following)
-    if active and len(active) != expected and not cooled:
+    # Re-fetch only when the stored list is NOT close to the page count.
+    # A 1970-of-2010 list is complete for our purposes (Instagram hides the
+    # rest); exact equality would re-fetch 40+ API pages EVERY cycle.
+    if active and not _baseline_acceptable(len(active), expected) and not cooled:
         _set_phase(monitor_name, "following")
         _park(db)  # following scroll can take minutes: free the connection
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))

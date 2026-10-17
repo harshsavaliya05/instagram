@@ -117,6 +117,18 @@ def _db_snapshot() -> tuple[list[dict], list[str]]:
             .join(Target, Target.id == MonitorTarget.target_id)
             .all()
         )
+        # A first-baseline harvest of a huge following list takes 20-40 min of
+        # human scrolling. Such accounts go LAST in their monitor's list, so
+        # the long scroll can never delay the other accounts' checks.
+        from ..models import FollowingLink
+
+        need_long: set[str] = set()
+        for t in all_targets:
+            if db.query(FollowingLink).filter_by(target_id=t.id).first():
+                continue
+            digits = "".join(ch for ch in str(t.following or "") if ch.isdigit())
+            if digits and int(digits) >= 300:
+                need_long.add(t.username)
         by_name: dict[str, dict] = {}
         for name, status, username in rows:
             entry = by_name.setdefault(
@@ -124,7 +136,9 @@ def _db_snapshot() -> tuple[list[dict], list[str]]:
             )
             entry["targets"].append(username)
         for entry in by_name.values():
-            entry["targets"] = sorted(entry["targets"])
+            entry["targets"] = sorted(
+                entry["targets"], key=lambda u: (u in need_long, u)
+            )
         out = sorted(by_name.values(), key=lambda e: e["name"])
         # Keep monitors that currently have no targets (the inner join drops
         # them) so the session count in /schedule/status stays truthful.
