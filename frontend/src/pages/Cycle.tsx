@@ -13,7 +13,10 @@ type CycleOut = {
   plan: { monitor: string; targets: string[] }[];
   heartbeat_age_sec: number;
   stalled: boolean;
+  following_progress?: FpIn;
 };
+
+type FpIn = { monitor?: string; target?: string; fetched?: number; expected?: number };
 
 type SchedOut = {
   running: boolean;
@@ -88,6 +91,7 @@ export function Cycle() {
   }, []);
 
   const c = sched?.cycle;
+  const fp = c?.following_progress;
   const finishing = !!sched?.paused && !!sched?.cycle_active;
   const statusLabel = finishing
     ? "Paused — finishing current cycle"
@@ -177,6 +181,22 @@ export function Cycle() {
                   </div>
                   {curHere && (
                     <p className="mt-2 font-mono text-[11px] text-muted-foreground">▶ {curHere}</p>
+                  )}
+                  {live && fp && fp.target === curHere && fp.expected > 0 && (
+                    <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
+                      <div className="flex items-center justify-between font-mono text-[11px]">
+                        <span className="text-muted-foreground">Following fetched</span>
+                        <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                          {fp.fetched}/{fp.expected} · {Math.min(100, Math.round((fp.fetched / fp.expected) * 100))}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-all"
+                          style={{ width: `${Math.min(100, (fp.fetched / fp.expected) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     {p.targets.map((t) => {

@@ -336,6 +336,8 @@ async def fetch_following(ctx: BrowserContext, user_pk: str, beat=None) -> list[
             break
         if beat is not None:
             try:
+                beat(len(out))  # per-page count → Cycle page shows "n/expected"
+            except TypeError:
                 beat()
             except Exception:
                 pass

@@ -73,6 +73,30 @@ def _following_list_complete(fetched_len: int, expected: int) -> bool:
     return expected > 0 and fetched_len >= expected
 
 
+def _progress_beat(beat, monitor_name: str, target_username: str, expected: int):
+    """Wrap the worker's heartbeat so the Cycle page sees live digits:
+
+    every following-list page updates STATUS.following_progress with
+    {"monitor", "target", "fetched", "expected"} — "855/2010" readout.
+    """
+    def wrapped(fetched=None):
+        if beat is not None:
+            beat()
+        if fetched is None:
+            return
+        try:
+            from .scheduler import STATUS
+            STATUS.following_progress = {
+                "monitor": monitor_name,
+                "target": target_username,
+                "fetched": int(fetched),
+                "expected": int(expected or 0),
+            }
+        except Exception:
+            pass
+    return wrapped
+
+
 def backoff_active(monitor_name: str) -> bool:
     return _backoff_until.get(monitor_name, 0.0) > time.time()
 
@@ -1575,7 +1599,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     expected = max(0, fresh.following)
     if active and len(active) != expected and not cooled:
         _park(db)  # following scroll can take minutes: free the connection
-        live = await fetch_following(ctx, fresh.uid, beat)
+        live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
         if not _following_list_complete(len(live), expected):
             # Incomplete scroll: any diff would be fiction. Save nothing,
@@ -1654,7 +1678,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
         # No baseline yet: fetch, but store it ONLY if complete. Otherwise
         # cool down and retry — a partial first list must never become truth.
         _park(db)
-        live = await fetch_following(ctx, fresh.uid, beat)
+        live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
         if _following_list_complete(len(live), expected):
             for f in live:  # first complete list is baseline: record, never alert
