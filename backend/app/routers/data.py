@@ -39,6 +39,19 @@ def activity(
     except Exception:
         pass
     rows = q.order_by(desc(models.Detection.detected_at)).limit(limit).all()
+    # Date-wise by UPLOAD time: a post uploaded 9 Oct outranks one uploaded
+    # 12 Oct even if spotted later. Events without upload time (follows,
+    # photo changes) sort by when they were detected.
+    def _sort_key(r):
+        ts = r.taken_at or 0
+        if ts > 0:
+            return (ts, 0, r.id)
+        try:
+            return (int(r.detected_at.timestamp()), 1, r.id)
+        except Exception:
+            return (0, 1, r.id)
+
+    rows.sort(key=_sort_key, reverse=True)
     return [
         {
             "id": r.id, "account": r.account, "type": r.type, "detail": r.detail,

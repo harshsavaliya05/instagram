@@ -116,6 +116,7 @@ class Event:
     media_pk: str = ""
     code: str = ""
     pic_url: str = ""
+    taken_at: int = 0  # real upload time for post/reel events
 
 
 def extract_photo_id(url: str) -> str:
@@ -220,18 +221,21 @@ def media_events(
             if m.kind == "reel":
                 events.append(Event(
                     type="New reel", media_pk=m.pk, code=m.code,
+                    taken_at=m.taken_at,
                     detail=f"New reel · reel ID {m.pk.split('_')[0][:12]}",
                     caption=(m.caption or "")[:1000],
                 ))
             elif m.kind == "story":
                 events.append(Event(
                     type="New story", media_pk=m.pk, code="",
+                    taken_at=m.taken_at,
                     detail="New story frame · expires in ~24 h",
                     caption=(m.caption or "Story frame, expiring soon.")[:1000],
                 ))
             else:
                 events.append(Event(
                     type="New post", media_pk=m.pk, code=m.code,
+                    taken_at=m.taken_at,
                     detail=f"New post · grid ID {m.pk.split('_')[0][:12]}",
                     caption=(m.caption or "")[:1000],
                 ))

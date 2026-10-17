@@ -17,8 +17,12 @@ BACKEND_DIR="$(dirname "$DEPLOY_DIR")/backend"
 STAGE="$DEPLOY_DIR/.space-stage"
 
 [[ -f "$ENV_FILE" ]] || { echo "No $ENV_FILE — run deploy/setup.sh first"; exit 1; }
-set -a; source "$ENV_FILE"; set +a
-: "${HF_USERNAME:?}" "${SPACE_NAME:?}" "${HF_TOKEN:?}" "${NEON_URL:?}"
+# Export each KEY=VALUE from .deploy.env manually (source not exporting in this shell)
+while IFS='=' read -r key value; do
+  [[ -z "$key" || "$key" == \#* ]] && continue
+  export "$key=$value"
+done < "$ENV_FILE"
+: "${HF_USERNAME:?HF_USERNAME missing}" "${SPACE_NAME:?SPACE_NAME missing}" "${HF_TOKEN:?HF_TOKEN missing}" "${NEON_URL:?NEON_URL missing}"
 
 SPACE_REPO="$HF_USERNAME/$SPACE_NAME"
 API_URL="https://$HF_USERNAME-$SPACE_NAME.hf.space"

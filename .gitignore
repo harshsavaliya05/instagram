@@ -7,3 +7,6 @@ backend/.venv/
 *.log
 frontend/node_modules/
 frontend/dist/
+
+# local design tooling artifact (never commit)
+frontend/.impeccable/
