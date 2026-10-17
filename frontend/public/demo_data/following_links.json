@@ -1,15 +1,5 @@
 [
   {
-    "id": 4835,
-    "target_id": 12,
-    "followed_pk": "mrs.karishma_kishore",
-    "followed_username": "mrs.karishma_kishore",
-    "pic_url": "",
-    "first_seen": "2026-10-16T06:35:22.547791+00:00",
-    "last_seen": "2026-10-16T06:35:22.547801+00:00",
-    "removed": false
-  },
-  {
     "id": 4836,
     "target_id": 12,
     "followed_pk": "agscommunity",
@@ -528,5 +518,15 @@
     "first_seen": "2026-10-16T11:18:43.752440+00:00",
     "last_seen": "2026-10-16T11:18:43.752441+00:00",
     "removed": false
+  },
+  {
+    "id": 4835,
+    "target_id": 12,
+    "followed_pk": "mrs.karishma_kishore",
+    "followed_username": "mrs.karishma_kishore",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547791+00:00",
+    "last_seen": "2026-10-16T06:35:22.547801+00:00",
+    "removed": true
   }
 ]

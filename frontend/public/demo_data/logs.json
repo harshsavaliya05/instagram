@@ -268,5 +268,95 @@
     "tone": "warn",
     "message": "Scraping stopped by admin.",
     "created_at": "2026-10-16T11:18:28.057492+00:00"
+  },
+  {
+    "id": 67,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T07:19:09.989596+00:00"
+  },
+  {
+    "id": 68,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T07:24:04.522682+00:00"
+  },
+  {
+    "id": 69,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T07:24:13.106887+00:00"
+  },
+  {
+    "id": 70,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T08:05:08.631910+00:00"
+  },
+  {
+    "id": 71,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T08:06:04.223847+00:00"
+  },
+  {
+    "id": 72,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T08:59:18.219548+00:00"
+  },
+  {
+    "id": 73,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T09:21:47.619713+00:00"
+  },
+  {
+    "id": 74,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T09:49:52.702072+00:00"
+  },
+  {
+    "id": 75,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T09:49:55.166146+00:00"
+  },
+  {
+    "id": 76,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T10:00:57.257163+00:00"
+  },
+  {
+    "id": 77,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T10:02:55.693263+00:00"
+  },
+  {
+    "id": 78,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T10:02:58.267167+00:00"
+  },
+  {
+    "id": 79,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T10:03:09.817539+00:00"
+  },
+  {
+    "id": 80,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-17T10:16:44.863150+00:00"
+  },
+  {
+    "id": 81,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-17T10:33:33.246778+00:00"
   }
 ]

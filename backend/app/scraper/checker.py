@@ -559,6 +559,19 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 f"scrolling following list… {len(_collected)}"
                                 + (f"/{expected_following}" if expected_following else ""),
                             )
+                            # Same digits on the "Live digits" card, not just
+                            # the monitor chip.
+                            try:
+                                from .scheduler import STATUS as _ST
+
+                                _ST.following_progress = {
+                                    "monitor": monitor_name,
+                                    "target": username,
+                                    "fetched": len(_collected),
+                                    "expected": int(expected_following or 0),
+                                }
+                            except Exception:
+                                pass
                         _res = await asyncio.wait_for(
                             page.evaluate(_CHUNK, {
                                 "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
