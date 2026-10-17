@@ -248,6 +248,18 @@ async def _probe_login_wall(ctx) -> bool | None:
             pass
 
 
+def _fallback_note(username: str, why: str) -> None:
+    """Record why a page scrape produced nothing. Never silent — a swallowed
+    reason is indistinguishable from "Instagram gave nothing"."""
+    try:
+        import time as _t
+
+        with open("/tmp/fb_err.log", "a") as fh:
+            fh.write(f"\n=== {username} :: {_t.strftime('%H:%M:%S')} :: {why}\n")
+    except Exception:
+        pass
+
+
 def _dlg_pause(state: dict, lo: float = 4.0, hi: float = 9.0) -> float:
     """Random wait for the following-dialog flow (default 4-9s), never
     repeating the previous value — shared by the dialog opener and the
@@ -403,9 +415,21 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         from .human import pause as _hpause3
 
         await _hpause3("page-load", 4.0, 7.0)
-        body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
-        body = " ".join((body or "").split())
+        # The counts line paints a moment after DOMContentLoaded on big
+        # profiles. Reading ONCE and bailing looked exactly like "Instagram
+        # gave nothing" and silently dropped the whole check (that is what
+        # happened to diamond.dealer) — so try a few times, and always say
+        # WHY we gave up.
+        body = ""
+        for _try in range(3):
+            body = await page.evaluate("() => (document.body.innerText || '').slice(0, 4000)")
+            body = " ".join((body or "").split())
+            if body and (_re.search(r"([\d,]+)\s+posts", body)
+                         or _re.search(r"([\d,.KMB]+)\s+followers", body)):
+                break
+            await asyncio.sleep(_dlg_pause({"last": 0.0}, 3.0, 6.0))
         if not body:
+            _fallback_note(username, "empty page body")
             return None
         lowered = body.lower()
         # Login wall = the saved session is dead server-side (logged out /
@@ -442,6 +466,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         m_fol = _re.search(r"([\d,.KMB]+)\s+followers", body)
         m_fing = _re.search(r"([\d,]+)\s+following", body)
         if not (m_posts or m_fol):
+            _fallback_note(username, f"no counts in body: {body[:300]}")
             return None
         try:
             posts = int((m_posts.group(1) if m_posts else "0").replace(",", ""))
