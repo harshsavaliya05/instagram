@@ -48,7 +48,8 @@ from .ig_client import (
 )
 from .scheduler import IST
 
-CHECK_TIMEOUT_SEC = 2700  # one target: long page scrolls allowed, hangs are not
+CHECK_TIMEOUT_SEC = 5400  # one target: a full human scroll of a 2000-follow
+# list needs ~40 min; a wedge still dies well before the next cycle.
 FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 # delete+new pair (net-zero count) can never hide longer than ~1h
 
@@ -133,6 +134,42 @@ def _short(n) -> str:
     if n >= 10_000:
         return f"{n / 1_000:.1f}k".replace(".0k", "k")
     return f"{n:,}"
+
+
+def _prune_storage(db, target, keep_media: int = 3) -> None:
+    """Keep the tables lean: only the newest N posts/reels per target, and
+    only the CURRENT following list.
+
+    Older snapshots were already compared in an earlier cycle and, whenever
+    something actually changed, recorded as a Detection — so the raw rows are
+    dead weight. The baseline for the next diff lives on the target itself
+    (last_post_code / last_post_at / anchor_trail) and in the CURRENT
+    FollowingLink rows, so nothing needed for detection is thrown away.
+    """
+    from ..models import FollowingLink, MediaItem
+
+    try:
+        media = (
+            db.query(MediaItem)
+            .filter(MediaItem.target_id == target.id,
+                    MediaItem.kind.in_(("post", "reel")))
+            .all()
+        )
+        if len(media) > keep_media:
+            media.sort(key=lambda r: (r.taken_at or 0, r.id or 0), reverse=True)
+            for row in media[keep_media:]:
+                db.delete(row)
+    except Exception:
+        pass
+
+    try:
+        # Old list out, latest list in: the unfollow events are already
+        # stored as Detections, so the stale rows can go for good.
+        for row in db.query(FollowingLink).filter_by(
+                target_id=target.id, removed=True).all():
+            db.delete(row)
+    except Exception:
+        pass
 
 
 def _baseline_acceptable(fetched_len: int, expected: int) -> bool:
@@ -250,6 +287,85 @@ async def _move_cursor(page, moves: int = 2) -> None:
         pass
 
 
+_DLG_SCROLL_JS = """async (args) => {
+                    const {pauses, fracs, blocks, ups, off, rounds} = args;
+                    const at = (arr, k) => arr[(off + k) % arr.length];
+                    const dialog = document.querySelector('div[role="dialog"]');
+                    if (!dialog) return {ok: false, seen: (window.__dlg && window.__dlg.seen) || []};
+                    if (!window.__dlg) window.__dlg = {seen: []};
+                    let scrollable = null;
+                    const allDivs = Array.from(dialog.querySelectorAll('*'));
+                    for (const d of allDivs) {
+                        const style = window.getComputedStyle(d);
+                        if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && d.scrollHeight > d.clientHeight + 20) {
+                            scrollable = d;
+                            break;
+                        }
+                    }
+                    if (!scrollable) {
+                        for (const d of allDivs) {
+                            if (d.scrollHeight > d.clientHeight + 40 && d.clientHeight > 100) {
+                                scrollable = d;
+                                break;
+                            }
+                        }
+                    }
+                    if (!scrollable) scrollable = dialog;
+                    const have = new Set(window.__dlg.seen);
+                    const collect = () => {
+                        const suggestedEl = Array.from(dialog.querySelectorAll('*')).find(el => {
+                            const txt = (el.innerText || '').trim();
+                            return txt === 'Suggested for you' || txt === 'Suggestions for you' || txt === 'Suggested';
+                        });
+                        const anchors = Array.from(dialog.querySelectorAll('a'))
+                            .filter(a => a.href && a.href.startsWith('https://www.instagram.com/') && !a.href.includes('/explore/') && !a.href.includes('#'));
+                        for (const a of anchors) {
+                            if (suggestedEl && (suggestedEl.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                                continue;
+                            }
+                            const u = a.href.replace('https://www.instagram.com/', '').replace(/\\//g, '').trim().toLowerCase();
+                            if (u && !u.includes('?') && !u.includes('direct') && !u.includes('stories')) {
+                                have.add(u);
+                            }
+                        }
+                    };
+                    collect();
+                    const grow = [];
+                    for (let j = 0; j < rounds; j++) {
+                        const frac = fracs[(off + j) % fracs.length] || 1;
+                        const up = ups[(off + j) % ups.length];
+                        const bottom = Math.max(0, scrollable.scrollHeight - scrollable.clientHeight);
+                        const at_bottom = scrollable.scrollTop >= bottom - 40;
+                        if (at_bottom) {
+                            // Instagram only loads the next batch when the list
+                            // actually reaches its bottom: pin it, then wait.
+                            scrollable.scrollTop = scrollable.scrollHeight;
+                        } else if (up && j % 3 !== 0) {
+                            // human re-read: a short swipe back up
+                            scrollable.scrollTop = Math.max(0, scrollable.scrollTop - 120 - 260 * frac);
+                        } else {
+                            // advance a random share of the REMAINING distance
+                            const remaining = bottom - scrollable.scrollTop;
+                            scrollable.scrollTop = scrollable.scrollTop + remaining * (0.55 + 0.45 * frac);
+                        }
+                        try {
+                            scrollable.dispatchEvent(new Event('scroll', { bubbles: true }));
+                        } catch (e) {}
+                        const rows = dialog.querySelectorAll('a[href*="instagram.com/"]');
+                        if (rows.length > 0) {
+                            try {
+                                rows[rows.length - 1].scrollIntoView({ block: blocks[(off + j) % blocks.length] || 'end' });
+                            } catch (e) {}
+                        }
+                        await new Promise(r => setTimeout(r, (pauses[(off + j) % pauses.length] || 5) * 1000));
+                        collect();
+                        grow.push([Math.round(scrollable.scrollTop), scrollable.scrollHeight, have.size]);
+                    }
+                    window.__dlg.seen = Array.from(have);
+                    return {ok: true, seen: window.__dlg.seen, grow: grow};
+                }"""
+
+
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
                      anchor_codes: list | None = None, beat=None,
@@ -278,7 +394,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     gql_seen: list = []
     try:
         page.on("response", lambda r: gql_seen.append(r) if "graphql" in (r.url or "") else None)
-        await page.set_default_timeout(30000)
+        page.set_default_timeout(30000)
         # Hard deadline: a wedged browser must never eat the whole cycle.
         await asyncio.wait_for(
             page.goto(f"{BASE}/{username}/", wait_until="domcontentloaded", timeout=30000),
@@ -425,66 +541,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _ups = roll_bools("dlg-reread", 600)
                     # Chunked scroll: 10 rounds per evaluate so Python beats
                     # between chunks — a 3000-follow list never goes dark.
-                    _CHUNK = """async (args) => {
-                    const {pauses, fracs, blocks, ups, off, rounds} = args;
-                    const at = (arr, k) => arr[(off + k) % arr.length];
-                    const dialog = document.querySelector('div[role="dialog"]');
-                    if (!dialog) return {ok: false, seen: (window.__dlg && window.__dlg.seen) || []};
-                    if (!window.__dlg) window.__dlg = {seen: []};
-                    let scrollable = null;
-                    const allDivs = Array.from(dialog.querySelectorAll('*'));
-                    for (const d of allDivs) {
-                        const style = window.getComputedStyle(d);
-                        if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && d.scrollHeight > d.clientHeight + 20) {
-                            scrollable = d;
-                            break;
-                        }
-                    }
-                    if (!scrollable) {
-                        for (const d of allDivs) {
-                            if (d.scrollHeight > d.clientHeight + 40 && d.clientHeight > 100) {
-                                scrollable = d;
-                                break;
-                            }
-                        }
-                    }
-                    if (!scrollable) scrollable = dialog;
-                    const have = new Set(window.__dlg.seen);
-                    const collect = () => {
-                        const suggestedEl = Array.from(dialog.querySelectorAll('*')).find(el => {
-                            const txt = (el.innerText || '').trim();
-                            return txt === 'Suggested for you' || txt === 'Suggestions for you' || txt === 'Suggested';
-                        });
-                        const anchors = Array.from(dialog.querySelectorAll('a'))
-                            .filter(a => a.href && a.href.startsWith('https://www.instagram.com/') && !a.href.includes('/explore/') && !a.href.includes('#'));
-                        for (const a of anchors) {
-                            if (suggestedEl && (suggestedEl.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-                                continue;
-                            }
-                            const u = a.href.replace('https://www.instagram.com/', '').replace(/\\//g, '').trim().toLowerCase();
-                            if (u && !u.includes('?') && !u.includes('direct') && !u.includes('stories')) {
-                                have.add(u);
-                            }
-                        }
-                    };
-                    collect();
-                    for (let j = 0; j < rounds; j++) {
-                        const frac = fracs[(off + j) % fracs.length] || 1;
-                        if (ups[(off + j) % ups.length]) {
-                            scrollable.scrollTop = scrollable.scrollHeight * Math.max(0.1, frac - 0.25);
-                        }
-                        scrollable.scrollTop = scrollable.scrollHeight * frac;
-                        scrollable.dispatchEvent(new Event('scroll', { bubbles: true }));
-                        const links = dialog.querySelectorAll('a[href*="instagram.com/"]');
-                        if (links.length > 0) {
-                            links[links.length - 1].scrollIntoView({ block: blocks[(off + j) % blocks.length] || 'end' });
-                        }
-                        await new Promise(r => setTimeout(r, (pauses[(off + j) % pauses.length] || 5) * 1000));
-                        collect();
-                    }
-                    window.__dlg.seen = Array.from(have);
-                    return {ok: true, seen: window.__dlg.seen};
-                }"""
+                    _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
                     _dprev = -1
@@ -799,6 +856,15 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "is_private": is_private,
         }
     except Exception:
+        # Never silent: a swallowed error here looks like "Instagram gave
+        # nothing" and made big accounts fail in under a second.
+        try:
+            import traceback as _tb
+
+            with open("/tmp/fb_err.log", "a") as _fh:
+                _fh.write(f"\n=== {username} ===\n" + _tb.format_exc())
+        except Exception:
+            pass
         return None
     finally:
         try:
@@ -822,7 +888,7 @@ async def check_one(monitor_name: str, target_username: str, beat=None) -> str:
             try:
                 _t = _db.query(Target).filter_by(username=target_username.strip().lower()).first()
                 if _t is not None:
-                    _t.last_activity = f"Check timed out after {CHECK_TIMEOUT_SEC // 3600}h, retry next cycle"
+                    _t.last_activity = f"Check timed out after {CHECK_TIMEOUT_SEC // 60} min, retry next cycle"
                     _db.commit()
             finally:
                 _db.close()
@@ -1069,6 +1135,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                 # the scheduler keeps skipping it forever).
                 if monitor.status in ("Unverified", "Expiring", "Session expired", "OTP needed"):
                     monitor.status = "Live"
+            _prune_storage(db, target)  # latest 3 posts + current following only
             db.commit()
             _fail_count.pop(monitor_name, None)
             _backoff_until.pop(monitor_name, None)
@@ -1523,6 +1590,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         monitor.last_check = _stamp()
                         if monitor.status in ("Unverified", "Expiring"):
                             monitor.status = "Live"
+                    _prune_storage(db, target)  # latest 3 posts + current following only
                     db.commit()
                 except Exception:
                     db.rollback()
