@@ -6,7 +6,7 @@
  */
 
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
+export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 export class ApiError extends Error {
   status: number;
@@ -147,6 +147,30 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
         last_result: "",
         cycle: { total: 0, done: [], plan: [], reason: "" },
       } as T;
+    }
+    // /history?account=X&type=date range → account timeline for the History page
+    if (key === "/history") {
+      const rows = (await demoGet("detections")) as any[];
+      const acc = opts.params?.account;
+      const typ = opts.params?.type;
+      const dateFrom = opts.params?.date_from || "2020-01-01";
+      const dateTo = opts.params?.date_to || "2999-12-31";
+      let out = rows.filter(
+        (r) =>
+          (!acc || r.account === acc) &&
+          (!typ || typ === "All" || r.type === typ) &&
+          String(r.date ?? "") >= String(dateFrom) &&
+          String(r.date ?? "") <= String(dateTo) &&
+          r.type !== "Manual scrape"
+      );
+      out = out.sort((a, b) =>
+        String(a.detected_at ?? "").localeCompare(String(b.detected_at ?? ""))
+      );
+      return out.map((r) => ({
+        ...r,
+        oldText: r.old_text,
+        newText: r.new_text,
+      })) as T;
     }
     // /monitor_targets?monitor=X
     if (key.startsWith("/monitor_targets")) {

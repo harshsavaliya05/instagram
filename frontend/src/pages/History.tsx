@@ -64,6 +64,7 @@ export function History() {
   const [targets, setTargets] = useState<TargetMini[]>([]);
   const [rows, setRows] = useState<HItem[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     api<TargetMini[]>("/targets")
@@ -89,6 +90,7 @@ export function History() {
       return;
     }
     let live = true;
+    setAvatarFailed(false);
     api<HistRow[]>("/history", {
       params: {
         account: exact,
@@ -315,11 +317,12 @@ export function History() {
       {exact && (
         <div className="rounded-2xl border border-border bg-card p-5">
           <div className="flex items-center gap-4">
-            {profile?.avatar_url ? (
+            {profile?.avatar_url && !avatarFailed ? (
               <img
                 src={profile.avatar_url}
                 alt={`${exact} profile photo`}
                 referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
                 className="h-16 w-16 shrink-0 rounded-full border border-border object-cover"
               />
             ) : (

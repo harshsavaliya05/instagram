@@ -52,6 +52,10 @@ type TargetRow = {
 function mediaSrc(url?: string | null): string {
   if (!url) return "";
   if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  if (import.meta.env.VITE_DEMO_MODE === "true") {
+    // Static demo ships the media files in /public/media (same origin).
+    return url.startsWith("/media/") ? url : `/media/${url}`;
+  }
   if (url.startsWith("/media/")) {
     const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
     return `${base}${url}`;
