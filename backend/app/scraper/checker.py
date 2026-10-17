@@ -878,16 +878,21 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
 
         try:
             ctx = await acquire(monitor_name)
-            _set_phase(monitor_name, "profile")
+            _set_phase(monitor_name, "session")
+            _set_detail(monitor_name, "opening the saved browser session…")
             # Dead sessions must flip status at once — API 429s mask the
             # logout, so prove login with one cheap homepage probe (cached
             # 30 min per monitor) before burning API calls.
             if _session_ok_until.get(monitor_name, 0.0) < time.time():
+                _set_phase(monitor_name, "login")
+                _set_detail(monitor_name, "verifying the Instagram login…")
                 wall = await _probe_login_wall(ctx)
                 if wall:
                     raise IgAuthError("Instagram session expired (login wall)")
                 if wall is False:
                     _session_ok_until[monitor_name] = time.time() + SESSION_PROBE_TTL
+            _set_phase(monitor_name, "profile")
+            _set_detail(monitor_name, "reading profile…")
             try:
                 fresh = await fetch_profile(ctx, tuname)
             except IgNotFound:

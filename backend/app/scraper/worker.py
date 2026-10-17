@@ -187,7 +187,13 @@ async def run_cycle(reason: str) -> str:
 
         async def _gap(sec: float) -> None:
             STATUS.heartbeat = time.time()
-            await asyncio.sleep(sec)
+            # Human-paced rest between two targets. Publish the deadline so
+            # the Cycle page can count it down instead of looking dead.
+            STATUS.rest_until = time.time() + float(sec)
+            try:
+                await asyncio.sleep(sec)
+            finally:
+                STATUS.rest_until = 0.0
 
         async def one(mname: str, tlist: list[str]) -> tuple[int, str]:
             from .human import pause as _hstag
@@ -209,6 +215,7 @@ async def run_cycle(reason: str) -> str:
                 STATUS.current_monitor = mm
                 STATUS.current_target = tt
                 STATUS.current_map[mm] = tt
+                STATUS.rest_until = 0.0
                 STATUS.heartbeat = time.time()
                 try:
                     return await checker.check_one(mm, tt, _beat)

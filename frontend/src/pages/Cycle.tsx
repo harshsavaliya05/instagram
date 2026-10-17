@@ -18,6 +18,7 @@ type CycleOut = {
   phases?: Record<string, string>;
   phase_detail?: Record<string, string>;
   phase_since?: Record<string, number>;
+  rest_until?: number;
   backoffs?: Record<string, number>;
 };
 
@@ -42,6 +43,12 @@ function fmtElapsed(startedAt: number): string {
   const m = Math.floor((s % 3600) / 60);
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m ${s % 60}s`;
+}
+
+/** Countdown to a future epoch second, e.g. "2m 14s". */
+function fmtLeft(untilSec: number): string {
+  const now = Date.now() / 1000;
+  return fmtElapsed(now - (untilSec - now));
 }
 
 const GUIDE: { title: string; body: string }[] = [
@@ -166,6 +173,16 @@ export function Cycle() {
             {sched?.cycle_active && (c?.heartbeat_age_sec ?? -1) >= 0 ? ` · beat ${c!.heartbeat_age_sec}s ago` : ""}
           </p>
         </div>
+        {sched?.cycle_active && (c?.rest_until ?? 0) > Date.now() / 1000 && (
+          <p className="mt-2 flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
+            <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide">
+              human-paced rest
+            </span>
+            <span className="tabular-nums">
+              next target in {fmtLeft(c!.rest_until ?? 0)}
+            </span>
+          </p>
+        )}
         {(c?.plan.length ?? 0) > 0 && (
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
             {c!.plan.map((p) => {
@@ -211,13 +228,17 @@ export function Cycle() {
                               : "border-border bg-muted"
                           )}
                         >
-                          {phaseHere === "profile"
-                            ? "profile check"
-                            : phaseHere === "posts"
-                              ? "posts check"
-                              : phaseHere === "following"
-                                ? "following list"
-                                : phaseHere}
+                          {phaseHere === "session"
+                            ? "opening session"
+                            : phaseHere === "login"
+                              ? "login check"
+                              : phaseHere === "profile"
+                                ? "profile check"
+                                : phaseHere === "posts"
+                                  ? "posts check"
+                                  : phaseHere === "following"
+                                    ? "following list"
+                                    : phaseHere}
                         </span>
                       )}
                       {live && sinceHere > 0 && (

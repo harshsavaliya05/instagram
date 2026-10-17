@@ -77,6 +77,8 @@ class SchedulerStatus:
     phase_detail: dict = field(default_factory=dict)
     # When the current stage started, so the page can tick a stopwatch.
     phase_since: dict = field(default_factory=dict)
+    # Human-paced rest between two targets: epoch deadline (0 = not resting).
+    rest_until: float = 0.0
     backoffs: dict = field(default_factory=dict)
     # Latest single value (kept for older frontends / logs).
     phase: str = ""

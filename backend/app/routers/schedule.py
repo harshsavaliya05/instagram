@@ -43,6 +43,7 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
             "phases": dict(STATUS.phases or {}),
             "phase_detail": dict(STATUS.phase_detail or {}),
             "phase_since": dict(STATUS.phase_since or {}),
+            "rest_until": float(STATUS.rest_until or 0.0),
             "backoffs": dict(STATUS.backoffs or {}),
         },
     }
