@@ -164,6 +164,8 @@ export function Dashboard() {
   const sessionsLive = dash?.sessions?.live ?? sessions.filter((s) => s.status === "Live").length;
   const sessionsTotal = dash?.sessions?.total ?? sessions.length;
   const attention = sessions.filter((s) => s.status !== "Live").length;
+  const allPaused =
+    !!sched?.paused && attention === sessionsTotal && sessionsTotal > 0;
 
   const STATS = [
     {
@@ -178,8 +180,12 @@ export function Dashboard() {
     {
       label: "Active sessions",
       value: `${sessionsLive} / ${sessionsTotal}`,
-      delta: attention === 0 ? "All sessions live" : `${attention} need attention`,
-      up: attention === 0,
+      delta: allPaused
+        ? "All paused by admin"
+        : attention === 0
+          ? "All sessions live"
+          : `${attention} need attention`,
+      up: attention === 0 || allPaused,
       icon: Radio,
       tile: "from-emerald-500 to-teal-600",
       glow: "shadow-[0_8px_20px_-8px_rgba(16,185,129,0.7)]",
@@ -196,7 +202,7 @@ export function Dashboard() {
     {
       label: "Attention needed",
       value: String(attention),
-      delta: attention === 0 ? "Nothing pending" : "Sessions not live",
+      delta: allPaused ? "Nothing pending — paused" : attention === 0 ? "Nothing pending" : "Sessions not live",
       up: false,
       icon: FileWarning,
       tile: "from-rose-500 to-pink-600",

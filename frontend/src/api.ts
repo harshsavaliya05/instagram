@@ -87,8 +87,11 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
         demoGet("targets"),
       ]);
       const nameById = new Map(targets.map((t: any) => [t.id, t.username]));
+      // Scraping is paused in the demo snapshot — report sessions honestly as Paused,
+      // not "Live", so no fake activity is implied.
       return monitors.map((m: any) => ({
         ...m,
+        status: m.status === "Live" ? "Paused" : m.status,
         targets: mt
           .filter((rel: any) => rel.monitor_id === m.id)
           .map((rel: any) => nameById.get(rel.target_id) ?? "")

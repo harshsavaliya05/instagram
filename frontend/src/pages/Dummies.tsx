@@ -289,8 +289,9 @@ export function Dummies() {
             Monitoring sessions
           </h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            {live} of {items.length} sessions live. Each session watches a
-            fixed set of targets.
+            {scrapingPaused
+              ? "Scraping is paused — no session is actively watching right now."
+              : `${live} of ${items.length} sessions live. Each session watches a fixed set of targets.`}
           </p>
           {scrapingPaused && (
             <p className="mt-2 inline-block rounded-full bg-amber-500/10 px-3 py-1 text-[12px] font-bold text-amber-700 dark:text-amber-300">
