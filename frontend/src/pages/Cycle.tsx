@@ -280,7 +280,8 @@ export function Cycle() {
                       </div>
                       {fp.stalled && (
                         <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                          list capped · {fp.expected - (fp.fetched || 0)} hidden by Instagram · saving what we have…
+                          list capped · {fp.expected - (fp.fetched || 0)} not shown by Instagram ·{" "}
+                          {(fp.pct ?? 0) >= 95 ? "saving what we have…" : "too short (needs 95%) · retry next cycle"}
                         </p>
                       )}
                     </div>

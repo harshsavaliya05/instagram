@@ -679,7 +679,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 "stalled": True,
                             }
                             _ST.phase_detail[monitor_name] = (
-                                f"list stopped at {_got}/{_exp} ({_pct}%) · saving what we have…"
+                                f"list stopped at {_got}/{_exp} ({_pct}%) · "
+                                + ("saving what we have…" if _pct >= 95
+                                   else "too short to store · retry next cycle")
                             )
                         except Exception:
                             pass
