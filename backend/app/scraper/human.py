@@ -50,9 +50,9 @@ async def pause(key: str, lo: float, hi: float) -> float:
     return v
 
 
-def roll_seq(key: str, lo: float, hi: float, n: int) -> list[float]:
+def roll_seq(key: str, lo: float, hi: float, n: int, min_sep: float | None = None) -> list[float]:
     """n rolled values, no two consecutive equal (for pre-baked JS loops)."""
-    return [roll(key, lo, hi) for _ in range(n)]
+    return [roll(key, lo, hi, min_sep=min_sep) for _ in range(n)]
 
 
 def roll_fracs(key: str, n: int) -> list[float]:

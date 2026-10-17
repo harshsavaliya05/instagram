@@ -233,9 +233,11 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     async def _slow_pause(state: dict) -> None:
         import random as _rand
 
-        pause = round(_rand.uniform(3.0, 8.0), 2)
-        if abs(pause - state.get("last", 0.0)) < 0.05:
-            pause = round(min(8.0, pause + 0.37), 2)
+        # Following-dialog scrolling rhythm: 4-9s random, never the same
+        # value twice in a row (the dialog is the slow, human-looking part).
+        pause = round(_rand.uniform(4.0, 9.0), 2)
+        if abs(pause - state.get("last", 0.0)) < 0.35:
+            pause = round(min(9.0, pause + 0.7), 2)
         state["last"] = pause
         await asyncio.sleep(pause)
 
@@ -360,7 +362,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
                     from .human import roll_blocks, roll_bools, roll_fracs, roll_seq
-                    _pauses = roll_seq("dlg-pause", 3.0, 8.0, 600)
+                    _pauses = roll_seq("dlg-pause", 4.0, 9.0, 600, min_sep=1.0)
                     _fracs = roll_fracs("dlg-landing", 600)
                     _blocks = roll_blocks("dlg-block", 600)
                     _ups = roll_bools("dlg-reread", 600)
