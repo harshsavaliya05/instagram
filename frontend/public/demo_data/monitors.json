@@ -1,0 +1,18 @@
+[
+  {
+    "id": 5,
+    "name": "Monitor 02",
+    "login_user": "harshsavaliyahs",
+    "status": "Live",
+    "last_check": "16 Oct 16:59",
+    "created_at": "2026-10-03T04:18:37.157762+00:00"
+  },
+  {
+    "id": 1,
+    "name": "Monitor 01",
+    "login_user": "yifofo6064",
+    "status": "Live",
+    "last_check": "16 Oct 17:44",
+    "created_at": "2026-10-01T12:24:29.327653+00:00"
+  }
+]

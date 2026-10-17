@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError } from "./api";
+import { api, ApiError, demoLogin } from "./api";
 
 export type Role = "super_admin" | "manager" | "employee";
 
@@ -121,6 +121,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (username: string, password: string) => {
     try {
+      if (import.meta.env.VITE_DEMO_MODE === "true") {
+        const out = await demoLogin(username, password);
+        localStorage.setItem("crm-token", out.token);
+        localStorage.setItem("crm-user", out.user.username);
+        setToken(out.token);
+        setCurrentUser({ username: out.user.username, role: out.user.role, active: true });
+        await refreshUsers();
+        return true;
+      }
       const out = await api<{ access_token: string; username: string; role: Role }>(
         "/auth/login",
         { method: "POST", body: { username: username.trim(), password } }

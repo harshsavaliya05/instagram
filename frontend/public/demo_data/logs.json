@@ -1,0 +1,272 @@
+[
+  {
+    "id": 17,
+    "tone": "ok",
+    "message": "Cycle finished · 4 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-02T12:09:32.188593+00:00"
+  },
+  {
+    "id": 18,
+    "tone": "ok",
+    "message": "Cycle finished · 4 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-02T12:25:13.897249+00:00"
+  },
+  {
+    "id": 19,
+    "tone": "ok",
+    "message": "Cycle finished · 4 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-03T03:58:47.321584+00:00"
+  },
+  {
+    "id": 25,
+    "tone": "ok",
+    "message": "Cycle finished · 5 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-03T06:19:37.872776+00:00"
+  },
+  {
+    "id": 26,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-03T06:34:40.952465+00:00"
+  },
+  {
+    "id": 27,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 0 targets (day 30min)",
+    "created_at": "2026-10-03T07:35:54.849360+00:00"
+  },
+  {
+    "id": 28,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 5 targets (day 30min)",
+    "created_at": "2026-10-03T08:03:44.173080+00:00"
+  },
+  {
+    "id": 29,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 5 targets (day 30min)",
+    "created_at": "2026-10-03T08:31:54.571233+00:00"
+  },
+  {
+    "id": 30,
+    "tone": "ok",
+    "message": "Schedule updated by admin.",
+    "created_at": "2026-10-03T08:48:49.048761+00:00"
+  },
+  {
+    "id": 31,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 5 targets (day 60min)",
+    "created_at": "2026-10-03T09:18:04.940730+00:00"
+  },
+  {
+    "id": 32,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 6 targets (day 60min)",
+    "created_at": "2026-10-03T09:28:50.866414+00:00"
+  },
+  {
+    "id": 33,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-03T10:33:03.652723+00:00"
+  },
+  {
+    "id": 34,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-03T11:10:58.656818+00:00"
+  },
+  {
+    "id": 35,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-03T11:48:20.919097+00:00"
+  },
+  {
+    "id": 36,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-03T12:01:58.107278+00:00"
+  },
+  {
+    "id": 37,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-03T12:45:44.150783+00:00"
+  },
+  {
+    "id": 38,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-03T12:45:44.177063+00:00"
+  },
+  {
+    "id": 39,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 6 targets (day 60min)",
+    "created_at": "2026-10-03T16:41:23.736874+00:00"
+  },
+  {
+    "id": 40,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-03T17:00:06.220152+00:00"
+  },
+  {
+    "id": 41,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 5 targets (day 60min)",
+    "created_at": "2026-10-03T17:27:32.526112+00:00"
+  },
+  {
+    "id": 42,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-05T04:03:46.068490+00:00"
+  },
+  {
+    "id": 43,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-05T04:03:52.076227+00:00"
+  },
+  {
+    "id": 44,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 0 targets (day 60min)",
+    "created_at": "2026-10-05T04:28:40.929396+00:00"
+  },
+  {
+    "id": 45,
+    "tone": "warn",
+    "message": "Cycle finished · 2 sessions · 0 targets (day 60min) · rate-limited — will retry next cycle",
+    "created_at": "2026-10-05T05:07:01.176268+00:00"
+  },
+  {
+    "id": 46,
+    "tone": "warn",
+    "message": "Cycle finished · 2 sessions · 0 targets (day 60min) · rate-limited — will retry next cycle",
+    "created_at": "2026-10-05T06:19:41.851811+00:00"
+  },
+  {
+    "id": 47,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-05T07:29:24.575797+00:00"
+  },
+  {
+    "id": 48,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-05T07:42:07.331257+00:00"
+  },
+  {
+    "id": 49,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-05T08:30:37.541282+00:00"
+  },
+  {
+    "id": 50,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-05T08:30:43.058765+00:00"
+  },
+  {
+    "id": 51,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-05T08:51:27.845806+00:00"
+  },
+  {
+    "id": 52,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-05T09:15:21.700183+00:00"
+  },
+  {
+    "id": 53,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-05T09:15:31.433001+00:00"
+  },
+  {
+    "id": 54,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-05T09:35:11.457878+00:00"
+  },
+  {
+    "id": 55,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-06T04:41:38.336390+00:00"
+  },
+  {
+    "id": 56,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 4 targets (day 60min)",
+    "created_at": "2026-10-06T05:08:31.711208+00:00"
+  },
+  {
+    "id": 57,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-06T05:16:23.628963+00:00"
+  },
+  {
+    "id": 58,
+    "tone": "warn",
+    "message": "Monitor 01 session expired · re-login needed",
+    "created_at": "2026-10-06T05:30:26.022450+00:00"
+  },
+  {
+    "id": 59,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-16T05:34:03.736883+00:00"
+  },
+  {
+    "id": 60,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-16T06:59:40.139598+00:00"
+  },
+  {
+    "id": 61,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 7 targets (day 60min)",
+    "created_at": "2026-10-16T07:25:02.804961+00:00"
+  },
+  {
+    "id": 62,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 7 targets (day 60min)",
+    "created_at": "2026-10-16T08:34:23.256037+00:00"
+  },
+  {
+    "id": 63,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 7 targets (day 60min)",
+    "created_at": "2026-10-16T08:56:41.477955+00:00"
+  },
+  {
+    "id": 64,
+    "tone": "ok",
+    "message": "Cycle finished · 2 sessions · 8 targets (day 60min)",
+    "created_at": "2026-10-16T09:30:01.493597+00:00"
+  },
+  {
+    "id": 65,
+    "tone": "ok",
+    "message": "Schedule updated by admin.",
+    "created_at": "2026-10-16T10:22:00.466434+00:00"
+  },
+  {
+    "id": 66,
+    "tone": "warn",
+    "message": "Scraping stopped by admin.",
+    "created_at": "2026-10-16T11:18:28.057492+00:00"
+  }
+]

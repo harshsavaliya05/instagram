@@ -1,0 +1,532 @@
+[
+  {
+    "id": 4835,
+    "target_id": 12,
+    "followed_pk": "mrs.karishma_kishore",
+    "followed_username": "mrs.karishma_kishore",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547791+00:00",
+    "last_seen": "2026-10-16T06:35:22.547801+00:00",
+    "removed": false
+  },
+  {
+    "id": 4836,
+    "target_id": 12,
+    "followed_pk": "agscommunity",
+    "followed_username": "agscommunity",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547805+00:00",
+    "last_seen": "2026-10-16T06:35:22.547806+00:00",
+    "removed": false
+  },
+  {
+    "id": 4837,
+    "target_id": 12,
+    "followed_pk": "onlynaturaldiamonds_in",
+    "followed_username": "onlynaturaldiamonds_in",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547808+00:00",
+    "last_seen": "2026-10-16T06:35:22.547809+00:00",
+    "removed": false
+  },
+  {
+    "id": 4838,
+    "target_id": 12,
+    "followed_pk": "thediamondcollective",
+    "followed_username": "thediamondcollective",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547811+00:00",
+    "last_seen": "2026-10-16T06:35:22.547812+00:00",
+    "removed": false
+  },
+  {
+    "id": 4839,
+    "target_id": 12,
+    "followed_pk": "giagrams",
+    "followed_username": "giagrams",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547814+00:00",
+    "last_seen": "2026-10-16T06:35:22.547815+00:00",
+    "removed": false
+  },
+  {
+    "id": 4840,
+    "target_id": 12,
+    "followed_pk": "hrd_antwerp",
+    "followed_username": "hrd_antwerp",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547816+00:00",
+    "last_seen": "2026-10-16T06:35:22.547817+00:00",
+    "removed": false
+  },
+  {
+    "id": 4841,
+    "target_id": 12,
+    "followed_pk": "forevermarkbydebeers",
+    "followed_username": "forevermarkbydebeers",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:35:22.547819+00:00",
+    "last_seen": "2026-10-16T06:35:22.547820+00:00",
+    "removed": false
+  },
+  {
+    "id": 4842,
+    "target_id": 9,
+    "followed_pk": "kisnadiamondbusiness_",
+    "followed_username": "kisnadiamondbusiness_",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270671+00:00",
+    "last_seen": "2026-10-16T06:40:01.270679+00:00",
+    "removed": false
+  },
+  {
+    "id": 4843,
+    "target_id": 9,
+    "followed_pk": "dholakiafoundation",
+    "followed_username": "dholakiafoundation",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270683+00:00",
+    "last_seen": "2026-10-16T06:40:01.270684+00:00",
+    "removed": false
+  },
+  {
+    "id": 4844,
+    "target_id": 9,
+    "followed_pk": "dholakiaventures",
+    "followed_username": "dholakiaventures",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270686+00:00",
+    "last_seen": "2026-10-16T06:40:01.270688+00:00",
+    "removed": false
+  },
+  {
+    "id": 4845,
+    "target_id": 9,
+    "followed_pk": "dholakianirman",
+    "followed_username": "dholakianirman",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270689+00:00",
+    "last_seen": "2026-10-16T06:40:01.270691+00:00",
+    "removed": false
+  },
+  {
+    "id": 4846,
+    "target_id": 9,
+    "followed_pk": "ghanshyam_dholakia",
+    "followed_username": "ghanshyam_dholakia",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270693+00:00",
+    "last_seen": "2026-10-16T06:40:01.270694+00:00",
+    "removed": false
+  },
+  {
+    "id": 4847,
+    "target_id": 9,
+    "followed_pk": "savjidholakia",
+    "followed_username": "savjidholakia",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270696+00:00",
+    "last_seen": "2026-10-16T06:40:01.270697+00:00",
+    "removed": false
+  },
+  {
+    "id": 4848,
+    "target_id": 9,
+    "followed_pk": "hkdiamonds",
+    "followed_username": "hkdiamonds",
+    "pic_url": "",
+    "first_seen": "2026-10-16T06:40:01.270699+00:00",
+    "last_seen": "2026-10-16T06:40:01.270701+00:00",
+    "removed": false
+  },
+  {
+    "id": 4849,
+    "target_id": 13,
+    "followed_pk": "jlo",
+    "followed_username": "jlo",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:17:42.703716+00:00",
+    "last_seen": "2026-10-16T11:17:42.703755+00:00",
+    "removed": false
+  },
+  {
+    "id": 4850,
+    "target_id": 13,
+    "followed_pk": "onlynaturaldiamonds_in",
+    "followed_username": "onlynaturaldiamonds_in",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:17:42.703760+00:00",
+    "last_seen": "2026-10-16T11:17:42.703761+00:00",
+    "removed": false
+  },
+  {
+    "id": 4851,
+    "target_id": 13,
+    "followed_pk": "zenpirlanta",
+    "followed_username": "zenpirlanta",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:17:42.703762+00:00",
+    "last_seen": "2026-10-16T11:17:42.703762+00:00",
+    "removed": false
+  },
+  {
+    "id": 4852,
+    "target_id": 24,
+    "followed_pk": "aakash_mashruwala",
+    "followed_username": "aakash_mashruwala",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752213+00:00",
+    "last_seen": "2026-10-16T11:18:43.752223+00:00",
+    "removed": false
+  },
+  {
+    "id": 4853,
+    "target_id": 24,
+    "followed_pk": "aakashh_mashruwala",
+    "followed_username": "aakashh_mashruwala",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752226+00:00",
+    "last_seen": "2026-10-16T11:18:43.752227+00:00",
+    "removed": false
+  },
+  {
+    "id": 4854,
+    "target_id": 24,
+    "followed_pk": "abpnewstv",
+    "followed_username": "abpnewstv",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752230+00:00",
+    "last_seen": "2026-10-16T11:18:43.752233+00:00",
+    "removed": false
+  },
+  {
+    "id": 4855,
+    "target_id": 24,
+    "followed_pk": "cnn",
+    "followed_username": "cnn",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752254+00:00",
+    "last_seen": "2026-10-16T11:18:43.752261+00:00",
+    "removed": false
+  },
+  {
+    "id": 4856,
+    "target_id": 24,
+    "followed_pk": "cnnclimate",
+    "followed_username": "cnnclimate",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752264+00:00",
+    "last_seen": "2026-10-16T11:18:43.752266+00:00",
+    "removed": false
+  },
+  {
+    "id": 4857,
+    "target_id": 24,
+    "followed_pk": "dainikbhaskar_",
+    "followed_username": "dainikbhaskar_",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752267+00:00",
+    "last_seen": "2026-10-16T11:18:43.752269+00:00",
+    "removed": false
+  },
+  {
+    "id": 4858,
+    "target_id": 24,
+    "followed_pk": "ddnational",
+    "followed_username": "ddnational",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752271+00:00",
+    "last_seen": "2026-10-16T11:18:43.752272+00:00",
+    "removed": false
+  },
+  {
+    "id": 4859,
+    "target_id": 24,
+    "followed_pk": "divyabhaskar_in",
+    "followed_username": "divyabhaskar_in",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752277+00:00",
+    "last_seen": "2026-10-16T11:18:43.752279+00:00",
+    "removed": false
+  },
+  {
+    "id": 4860,
+    "target_id": 24,
+    "followed_pk": "eaglewingatwork",
+    "followed_username": "eaglewingatwork",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752281+00:00",
+    "last_seen": "2026-10-16T11:18:43.752282+00:00",
+    "removed": false
+  },
+  {
+    "id": 4861,
+    "target_id": 24,
+    "followed_pk": "economictimes",
+    "followed_username": "economictimes",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752283+00:00",
+    "last_seen": "2026-10-16T11:18:43.752285+00:00",
+    "removed": false
+  },
+  {
+    "id": 4862,
+    "target_id": 24,
+    "followed_pk": "firstpost",
+    "followed_username": "firstpost",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752286+00:00",
+    "last_seen": "2026-10-16T11:18:43.752287+00:00",
+    "removed": false
+  },
+  {
+    "id": 4863,
+    "target_id": 24,
+    "followed_pk": "hindustantimes",
+    "followed_username": "hindustantimes",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752289+00:00",
+    "last_seen": "2026-10-16T11:18:43.752291+00:00",
+    "removed": false
+  },
+  {
+    "id": 4864,
+    "target_id": 24,
+    "followed_pk": "i.ammumbai",
+    "followed_username": "i.ammumbai",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752293+00:00",
+    "last_seen": "2026-10-16T11:18:43.752297+00:00",
+    "removed": false
+  },
+  {
+    "id": 4865,
+    "target_id": 24,
+    "followed_pk": "iamsuratcity",
+    "followed_username": "iamsuratcity",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752299+00:00",
+    "last_seen": "2026-10-16T11:18:43.752300+00:00",
+    "removed": false
+  },
+  {
+    "id": 4866,
+    "target_id": 24,
+    "followed_pk": "indianarmy.adgpi",
+    "followed_username": "indianarmy.adgpi",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752302+00:00",
+    "last_seen": "2026-10-16T11:18:43.752303+00:00",
+    "removed": false
+  },
+  {
+    "id": 4867,
+    "target_id": 24,
+    "followed_pk": "indians",
+    "followed_username": "indians",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752304+00:00",
+    "last_seen": "2026-10-16T11:18:43.752305+00:00",
+    "removed": false
+  },
+  {
+    "id": 4868,
+    "target_id": 24,
+    "followed_pk": "indiatvnews",
+    "followed_username": "indiatvnews",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752307+00:00",
+    "last_seen": "2026-10-16T11:18:43.752308+00:00",
+    "removed": false
+  },
+  {
+    "id": 4869,
+    "target_id": 24,
+    "followed_pk": "jeffbezos",
+    "followed_username": "jeffbezos",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752310+00:00",
+    "last_seen": "2026-10-16T11:18:43.752311+00:00",
+    "removed": false
+  },
+  {
+    "id": 4870,
+    "target_id": 24,
+    "followed_pk": "news18gujarati",
+    "followed_username": "news18gujarati",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752313+00:00",
+    "last_seen": "2026-10-16T11:18:43.752316+00:00",
+    "removed": false
+  },
+  {
+    "id": 4871,
+    "target_id": 24,
+    "followed_pk": "pibindia",
+    "followed_username": "pibindia",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752319+00:00",
+    "last_seen": "2026-10-16T11:18:43.752320+00:00",
+    "removed": false
+  },
+  {
+    "id": 4872,
+    "target_id": 24,
+    "followed_pk": "reuters",
+    "followed_username": "reuters",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752322+00:00",
+    "last_seen": "2026-10-16T11:18:43.752323+00:00",
+    "removed": false
+  },
+  {
+    "id": 4873,
+    "target_id": 24,
+    "followed_pk": "surat_foodie",
+    "followed_username": "surat_foodie",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752325+00:00",
+    "last_seen": "2026-10-16T11:18:43.752326+00:00",
+    "removed": false
+  },
+  {
+    "id": 4874,
+    "target_id": 24,
+    "followed_pk": "suratcitypolice",
+    "followed_username": "suratcitypolice",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752327+00:00",
+    "last_seen": "2026-10-16T11:18:43.752328+00:00",
+    "removed": false
+  },
+  {
+    "id": 4875,
+    "target_id": 24,
+    "followed_pk": "suratpropertyofficial",
+    "followed_username": "suratpropertyofficial",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752330+00:00",
+    "last_seen": "2026-10-16T11:18:43.752331+00:00",
+    "removed": false
+  },
+  {
+    "id": 4876,
+    "target_id": 24,
+    "followed_pk": "suratstreetfood",
+    "followed_username": "suratstreetfood",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752333+00:00",
+    "last_seen": "2026-10-16T11:18:43.752337+00:00",
+    "removed": false
+  },
+  {
+    "id": 4877,
+    "target_id": 24,
+    "followed_pk": "suratwhereabouts",
+    "followed_username": "suratwhereabouts",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752340+00:00",
+    "last_seen": "2026-10-16T11:18:43.752341+00:00",
+    "removed": false
+  },
+  {
+    "id": 4878,
+    "target_id": 24,
+    "followed_pk": "the_hindu",
+    "followed_username": "the_hindu",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752342+00:00",
+    "last_seen": "2026-10-16T11:18:43.752343+00:00",
+    "removed": false
+  },
+  {
+    "id": 4879,
+    "target_id": 24,
+    "followed_pk": "thelogicalindian",
+    "followed_username": "thelogicalindian",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752345+00:00",
+    "last_seen": "2026-10-16T11:18:43.752346+00:00",
+    "removed": false
+  },
+  {
+    "id": 4880,
+    "target_id": 24,
+    "followed_pk": "thetatvaindia",
+    "followed_username": "thetatvaindia",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752347+00:00",
+    "last_seen": "2026-10-16T11:18:43.752348+00:00",
+    "removed": false
+  },
+  {
+    "id": 4881,
+    "target_id": 24,
+    "followed_pk": "time",
+    "followed_username": "time",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752415+00:00",
+    "last_seen": "2026-10-16T11:18:43.752418+00:00",
+    "removed": false
+  },
+  {
+    "id": 4882,
+    "target_id": 24,
+    "followed_pk": "timelapsesurat",
+    "followed_username": "timelapsesurat",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752421+00:00",
+    "last_seen": "2026-10-16T11:18:43.752422+00:00",
+    "removed": false
+  },
+  {
+    "id": 4883,
+    "target_id": 24,
+    "followed_pk": "timesofindia",
+    "followed_username": "timesofindia",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752424+00:00",
+    "last_seen": "2026-10-16T11:18:43.752426+00:00",
+    "removed": false
+  },
+  {
+    "id": 4884,
+    "target_id": 24,
+    "followed_pk": "tv9gujarati",
+    "followed_username": "tv9gujarati",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752431+00:00",
+    "last_seen": "2026-10-16T11:18:43.752433+00:00",
+    "removed": false
+  },
+  {
+    "id": 4885,
+    "target_id": 24,
+    "followed_pk": "vacanciesurat",
+    "followed_username": "vacanciesurat",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752435+00:00",
+    "last_seen": "2026-10-16T11:18:43.752436+00:00",
+    "removed": false
+  },
+  {
+    "id": 4886,
+    "target_id": 24,
+    "followed_pk": "vtv_gujarati_news",
+    "followed_username": "vtv_gujarati_news",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752437+00:00",
+    "last_seen": "2026-10-16T11:18:43.752439+00:00",
+    "removed": false
+  },
+  {
+    "id": 4887,
+    "target_id": 24,
+    "followed_pk": "zeenews",
+    "followed_username": "zeenews",
+    "pic_url": "",
+    "first_seen": "2026-10-16T11:18:43.752440+00:00",
+    "last_seen": "2026-10-16T11:18:43.752441+00:00",
+    "removed": false
+  }
+]
