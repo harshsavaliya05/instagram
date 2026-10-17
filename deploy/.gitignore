@@ -1,0 +1,4 @@
+# deploy helper — local-only. The wizard's collected values (tokens,
+# connection strings) never leave this machine's filesystem.
+.deploy.env
+.space-stage/
