@@ -59,16 +59,21 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
     // Direct mapping
     if (DEMO_MAP[key]) {
       const all = await demoGet(DEMO_MAP[key]);
-      // Support ?monitor= or ?username= filtering — only for fields the rows actually have
+      // Support ?account=/type= filtering — only for fields the rows actually have
       if (opts.params && Array.isArray(all) && all.length) {
         for (const [k, v] of Object.entries(opts.params)) {
-          if (v === "" || v === undefined) continue;
+          if (v === "" || v === undefined || v === "All") continue;
           if (!(k in all[0])) continue; // ignore query-only params like date_from/limit
           const filtered = all.filter((r: any) => String(r[k] ?? "").toLowerCase() === String(v).toLowerCase());
           return filtered as T;
         }
       }
       return all as T;
+    }
+    // /activity + /data/activity → detections with camelCase fields for the Activity page
+    if (key === "/activity" || key === "/data/activity") {
+      const rows = await demoGet("detections");
+      return rows.map((r: any) => ({ ...r, oldText: r.old_text, newText: r.new_text })) as T;
     }
     // /sessions → monitors enriched with their assigned target usernames
     if (key === "/sessions") {
