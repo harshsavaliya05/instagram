@@ -210,6 +210,7 @@ async def run_cycle(reason: str) -> str:
                     STATUS.heartbeat = time.time()
                     STATUS.current_map.pop(mm, None)
                     STATUS.following_progress = {}
+                    STATUS.phase = ""
                     if tt not in STATUS.done:
                         STATUS.done.append(tt)
 

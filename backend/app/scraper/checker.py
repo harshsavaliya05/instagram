@@ -97,6 +97,28 @@ def _progress_beat(beat, monitor_name: str, target_username: str, expected: int)
     return wrapped
 
 
+def _set_phase(name: str) -> None:
+    """Broadcast the check stage so the Cycle page can label the wait:
+    profile → posts → following. Never raises — purely informational."""
+    try:
+        from .scheduler import STATUS
+        STATUS.phase = name
+    except Exception:
+        pass
+
+
+def _baseline_acceptable(fetched_len: int, expected: int) -> bool:
+    """First-baseline acceptance: store when the fetch is effectively
+    complete. Instagram hides a sliver of large following lists (deactivated
+    or restricted accounts), so require 98% of the expected count instead of
+    a perfect match. A shortfall is recorded on the target, never faked.
+    """
+    if expected <= 0:
+        return fetched_len > 0
+    tolerance = max(20, int(expected * 0.02))
+    return fetched_len >= expected - tolerance
+
+
 def backoff_active(monitor_name: str) -> bool:
     return _backoff_until.get(monitor_name, 0.0) > time.time()
 
@@ -823,6 +845,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
 
         try:
             ctx = await acquire(monitor_name)
+            _set_phase("profile")
             # Dead sessions must flip status at once — API 429s mask the
             # logout, so prove login with one cheap homepage probe (cached
             # 30 min per monitor) before burning API calls.
@@ -871,6 +894,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
 
             target.status = "private" if fresh.is_private else "active"
             if not fresh.is_private:
+                _set_phase("posts")
                 await _check_feed(db, target, monitor_name, fresh, ctx, events, beat)
             # Exact digits, public AND private: web_profile_info returns real
             # counts even for private accounts. Zero stays "—" for private
@@ -1598,10 +1622,11 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     cooled = _follow_cooldown_until.get(tid, 0.0) > time.time()
     expected = max(0, fresh.following)
     if active and len(active) != expected and not cooled:
+        _set_phase("following")
         _park(db)  # following scroll can take minutes: free the connection
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
-        if not _following_list_complete(len(live), expected):
+        if not _baseline_acceptable(len(live), expected):
             # Incomplete scroll: any diff would be fiction. Save nothing,
             # fire nothing, try again later. Reason recorded for the admin.
             _follow_cooldown_until[tid] = time.time() + 3600
@@ -1610,6 +1635,13 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
                 f"Following list incomplete ({len(live)}/{expected or '?'}), retry next cycle"
             )
         else:
+            if len(live) < expected:
+                # Stored despite a small shortfall: Instagram hides a sliver
+                # of large lists — record it, never invent it.
+                target.last_activity = (
+                    f"Following refresh stored {len(live)}/{expected} "
+                    f"(IG hides the rest)"
+                )
             prev_users = {l.followed_username.lower(): l.followed_username for l in active}
             prev_pic = {l.followed_username.lower(): (l.pic_url or "") for l in active}
             fevs = following_events(prev_users, live, had_baseline=True)
@@ -1677,10 +1709,18 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     elif not last_links:
         # No baseline yet: fetch, but store it ONLY if complete. Otherwise
         # cool down and retry — a partial first list must never become truth.
+        _set_phase("following")
         _park(db)
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
-        if _following_list_complete(len(live), expected):
+        if _baseline_acceptable(len(live), expected):
+            # First list is baseline: record, never alert. A small shortfall
+            # (IG hides a few entries) is stored and noted, never faked.
+            if len(live) < expected:
+                target.last_activity = (
+                    f"Following baseline stored {len(live)}/{expected} "
+                    f"(IG hides the rest)"
+                )
             for f in live:  # first complete list is baseline: record, never alert
                 if not valid_handle(f.username):
                     continue

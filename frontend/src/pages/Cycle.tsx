@@ -14,6 +14,7 @@ type CycleOut = {
   heartbeat_age_sec: number;
   stalled: boolean;
   following_progress?: FpIn;
+  phase?: string;
 };
 
 type FpIn = { monitor?: string; target?: string; fetched?: number; expected?: number };
@@ -180,7 +181,20 @@ export function Cycle() {
                     />
                   </div>
                   {curHere && (
-                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">▶ {curHere}</p>
+                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                      ▶ {curHere}
+                      {live && !!c?.phase && (
+                        <span className="ml-2 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide">
+                          {c.phase === "profile"
+                            ? "profile check"
+                            : c.phase === "posts"
+                              ? "posts check"
+                              : c.phase === "following"
+                                ? "following list"
+                                : c.phase}
+                        </span>
+                      )}
+                    </p>
                   )}
                   {live && fp && fp.target === curHere && fp.expected > 0 && (
                     <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">

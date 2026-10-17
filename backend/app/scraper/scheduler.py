@@ -71,6 +71,8 @@ class SchedulerStatus:
     heartbeat: float = 0.0  # last sign of life inside the cycle
     # Live following-fetch counter for the Cycle page ("855/2010" digits).
     following_progress: dict = field(default_factory=dict)
+    # What stage the current target check is in: profile / posts / following.
+    phase: str = ""
 
 
 STATUS = SchedulerStatus()
