@@ -106,9 +106,13 @@ def _set_phase(monitor_name: str, name: str) -> None:
         import time as _t
 
         from .scheduler import STATUS
+        # Only a NEW phase resets the stopwatch. Re-setting the same phase
+        # (the scroll loop does that every chunk) must not restart it, or the
+        # page shows a 1-minute stopwatch forever on a 20-minute scroll.
+        if STATUS.phases.get(monitor_name) != name or not STATUS.phase_since.get(monitor_name):
+            STATUS.phase_since[monitor_name] = _t.time()
+            STATUS.phase_detail[monitor_name] = ""
         STATUS.phases[monitor_name] = name
-        STATUS.phase_since[monitor_name] = _t.time()
-        STATUS.phase_detail[monitor_name] = ""
         STATUS.phase = name
     except Exception:
         pass
@@ -343,9 +347,12 @@ _DLG_SCROLL_JS = """async (args) => {
                     };
                     collect();
                     const grow = [];
+                    let nogrow = 0;
+                    let stalled = false;
                     for (let j = 0; j < rounds; j++) {
                         const frac = fracs[(off + j) % fracs.length] || 1;
                         const up = ups[(off + j) % ups.length];
+                        const size0 = have.size;
                         const bottom = Math.max(0, scrollable.scrollHeight - scrollable.clientHeight);
                         const at_bottom = scrollable.scrollTop >= bottom - 40;
                         if (at_bottom) {
@@ -372,9 +379,17 @@ _DLG_SCROLL_JS = """async (args) => {
                         await new Promise(r => setTimeout(r, (pauses[(off + j) % pauses.length] || 5) * 1000));
                         collect();
                         grow.push([Math.round(scrollable.scrollTop), scrollable.scrollHeight, have.size]);
+                        // Instagram caps the visible list for some accounts:
+                        // three quiet rounds mean we are done — stop waiting.
+                        if (have.size > size0) {
+                            nogrow = 0;
+                        } else {
+                            nogrow++;
+                            if (nogrow >= 3) { stalled = true; break; }
+                        }
                     }
                     window.__dlg.seen = Array.from(have);
-                    return {ok: true, seen: window.__dlg.seen, grow: grow};
+                    return {ok: true, seen: window.__dlg.seen, grow: grow, stalled: stalled};
                 }"""
 
 
@@ -564,11 +579,13 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _fracs = roll_fracs("dlg-landing", 600)
                     _blocks = roll_blocks("dlg-block", 600)
                     _ups = roll_bools("dlg-reread", 600)
-                    # Chunked scroll: 10 rounds per evaluate so Python beats
-                    # between chunks — a 3000-follow list never goes dark.
+                    # Chunked scroll: 5 rounds per evaluate so Python beats
+                    # between chunks — a 3000-follow list never goes dark and
+                    # a capped list is noticed within ~30s.
                     _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
+                    _stalled = False
                     _dprev = -1
                     _off = 0
                     while True:
@@ -600,7 +617,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         _res = await asyncio.wait_for(
                             page.evaluate(_CHUNK, {
                                 "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
-                                "ups": _ups, "off": _off, "rounds": 10,
+                                "ups": _ups, "off": _off, "rounds": 5,
                             }),
                             timeout=180,
                         )
@@ -610,12 +627,17 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         if not isinstance(_res, dict) or not _res.get("ok"):
                             break
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
-                        _off += 10
+                        _off += 5
                         if expected_following > 0 and len(_collected) >= expected_following:
                             break
-                        if len(_collected) <= _dprev:
+                        # Instagram caps some lists (a few dead accounts are
+                        # never rendered). The chunk tells us when it went
+                        # quiet — stop after the second quiet chunk instead of
+                        # hanging on a number that will not move.
+                        if _res.get("stalled") or len(_collected) <= _dprev:
                             _dstall += 1
-                            if _dstall >= 3:
+                            if _dstall >= 2:
+                                _stalled = True
                                 break
                         else:
                             _dstall = 0
@@ -889,6 +911,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "bio": clean_bio[:500],
             "pic": (pic or "")[:1000],
             "following_list": following_list,
+            "scroll_stalled": _stalled,
             "grid_posts": grid_posts,
             "grid_detail": grid_detail,
             "is_private": is_private,
@@ -1525,6 +1548,14 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             if _first_baseline
                             else _following_list_complete(len(fresh_following), total_fing)
                         )
+                        # Instagram caps some lists: the scroll goes quiet and
+                        # the missing tail can never be rendered. Storing what
+                        # we really saw beats retrying forever — the shortfall
+                        # is stated on the target in plain words.
+                        if (not _ok_list and _first_baseline
+                                and fb.get("scroll_stalled") and total_fing > 0
+                                and len(fresh_following) >= int(total_fing * 0.95)):
+                            _ok_list = True
                         if not _ok_list:
                             # Partial scroll: fiction risk. Save nothing, fire
                             # nothing, cool down, retry next cycle. The reason
