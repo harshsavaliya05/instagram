@@ -15,6 +15,8 @@ type CycleOut = {
   stalled: boolean;
   following_progress?: FpIn;
   phase?: string;
+  phases?: Record<string, string>;
+  backoffs?: Record<string, number>;
 };
 
 type FpIn = { monitor?: string; target?: string; fetched?: number; expected?: number };
@@ -155,6 +157,7 @@ export function Cycle() {
             {c!.plan.map((p) => {
               const doneHere = p.targets.filter((t) => c!.done.includes(t)).length;
               const curHere = sched?.cycle_active ? (c!.current_map?.[p.monitor] ?? "") : "";
+              const phaseHere = c!.phases?.[p.monitor] ?? "";
               const pct = p.targets.length > 0 ? Math.min(100, Math.round((doneHere / p.targets.length) * 100)) : 0;
               const live = !!curHere;
               return (
@@ -183,20 +186,27 @@ export function Cycle() {
                   {curHere && (
                     <p className="mt-2 font-mono text-[11px] text-muted-foreground">
                       ▶ {curHere}
-                      {live && !!c?.phase && (
-                        <span className="ml-2 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] uppercase tracking-wide">
-                          {c.phase === "profile"
+                      {live && !!phaseHere && (
+                        <span
+                          className={cn(
+                            "ml-2 rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
+                            phaseHere.startsWith("cooling")
+                              ? "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              : "border-border bg-muted"
+                          )}
+                        >
+                          {phaseHere === "profile"
                             ? "profile check"
-                            : c.phase === "posts"
+                            : phaseHere === "posts"
                               ? "posts check"
-                              : c.phase === "following"
+                              : phaseHere === "following"
                                 ? "following list"
-                                : c.phase}
+                                : phaseHere}
                         </span>
                       )}
                     </p>
                   )}
-                  {live && fp && fp.target === curHere && fp.expected > 0 && (
+                  {live && fp && (fp.monitor === p.monitor || fp.target === curHere) && fp.expected > 0 && (
                     <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
                       <div className="flex items-center justify-between font-mono text-[11px]">
                         <span className="text-muted-foreground">Following fetched</span>

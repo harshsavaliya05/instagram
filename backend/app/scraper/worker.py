@@ -194,6 +194,12 @@ async def run_cycle(reason: str) -> str:
 
             await _hstag("cycle-stagger", 0.0, 45.0)  # stagger starts
             if checker.backoff_active(mname):
+                # Instagram rate-limited this session earlier: the check is
+                # being skipped on purpose. Show it on the Cycle page so the
+                # wait never looks like a stall.
+                left = checker.backoff_seconds_left(mname)
+                STATUS.phases[mname] = f"cooling down ~{max(1, left // 60)}m"
+                STATUS.backoffs[mname] = left
                 return 0, "backoff"
 
             async def _tracked(mm: str, tt: str):
@@ -209,8 +215,11 @@ async def run_cycle(reason: str) -> str:
                 finally:
                     STATUS.heartbeat = time.time()
                     STATUS.current_map.pop(mm, None)
-                    STATUS.following_progress = {}
-                    STATUS.phase = ""
+                    if (STATUS.following_progress or {}).get("monitor") in ("", mm):
+                        STATUS.following_progress = {}
+                    STATUS.phases.pop(mm, None)
+                    STATUS.backoffs.pop(mm, None)
+                    STATUS.phase = next(iter(STATUS.phases.values()), "")
                     if tt not in STATUS.done:
                         STATUS.done.append(tt)
 
