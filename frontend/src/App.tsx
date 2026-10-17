@@ -14,8 +14,15 @@ import { Team } from "./pages/Team";
 import { Settings } from "./pages/Settings";
 
 function RequireSuper({ children }: { children: ReactNode }) {
-  const { currentUser } = useAuth();
-  if (currentUser?.role !== "super_admin") return <Navigate to="/" replace />;
+  const { currentUser, loading } = useAuth();
+  // Wait for the session restore before deciding: on a hard load of /team or
+  // /settings the user is still null for a moment, and redirecting then threw
+  // even the super admin back to the dashboard.
+  if (loading) {
+    return <div className="p-6 text-sm text-muted-foreground">Loading your session…</div>;
+  }
+  if (!currentUser) return <Navigate to="/login" replace />;
+  if (currentUser.role !== "super_admin") return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 

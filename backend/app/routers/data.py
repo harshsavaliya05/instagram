@@ -111,7 +111,7 @@ def dashboard(_: models.User = Depends(current_user), db: Session = Depends(get_
         "targets": targets,
         "sessions": {"total": len(monitors), "live": live},
         "latest": [
-            {"account": r.account, "type": r.type, "detail": r.detail, "detected": r.detected_at.isoformat()}
+            {"id": r.id, "account": r.account, "type": r.type, "detail": r.detail, "detected": r.detected_at.isoformat()}
             for r in latest
         ],
     }

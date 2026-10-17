@@ -46,7 +46,7 @@ export function Shell() {
                 {currentUser?.username ?? "Admin"}
               </p>
               <p className="text-[11px] capitalize leading-tight text-muted-foreground">
-                {(currentUser?.role ?? "super_admin").replace("_", " ")}
+                {currentUser ? currentUser.role.replace("_", " ") : "…"}
               </p>
             </div>
             <button

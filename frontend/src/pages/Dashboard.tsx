@@ -17,7 +17,7 @@ import { cn } from "../lib/utils";
 type DashOut = {
   targets: number;
   sessions: { total: number; live: number };
-  latest: { account: string; type: string; detail: string; detected: string }[];
+  latest: { id?: number; account: string; type: string; detail: string; detected: string }[];
 };
 
 type SessionRow = { name: string; status: string; last_check: string; targets: string[] };
@@ -212,7 +212,8 @@ export function Dashboard() {
 
   const EVENTS = useMemo(
     () =>
-      (dash?.latest ?? []).map((e) => ({
+      (dash?.latest ?? []).map((e, i) => ({
+        key: e.id ?? `${e.account}-${e.detected}-${i}`,
         account: e.account,
         type: e.type,
         detail: e.detail,
@@ -263,7 +264,9 @@ export function Dashboard() {
         <div className="flex flex-col items-end gap-2">
           <p className="max-w-[320px] text-right text-[12px] leading-relaxed text-muted-foreground">
             {sched?.paused
-              ? "Scraping is paused by admin. Nothing is being checked."
+              ? sched.cycle_active
+                ? "Paused by admin — the running check is finishing, then nothing new starts."
+                : "Scraping is paused by admin. Nothing is being checked."
               : "Monitoring is on schedule."}{" "}
             {sched && !sched.paused
               ? `Next cycle in ${Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (${sched.mode} · ~${sched.interval_min} min avg).`
@@ -521,7 +524,7 @@ export function Dashboard() {
         <div className="divide-y divide-border">
           {EVENTS.slice(0, 5).map((e) => (
             <div
-              key={e.account + e.time}
+              key={e.key}
               className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5"
             >
               <div className="min-w-0">

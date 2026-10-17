@@ -5,6 +5,7 @@ import { api, ApiError } from "../api";
 import { cn } from "../lib/utils";
 
 type HItem = {
+  id?: number;
   account: string;
   type: string;
   event: string;
@@ -13,6 +14,7 @@ type HItem = {
 };
 
 type HistRow = {
+  id?: number;
   account: string;
   type: string;
   detail: string;
@@ -108,7 +110,7 @@ export function History() {
               const time = Number.isNaN(d.getTime())
                 ? ""
                 : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-              return { account: r.account, type: r.type, event: r.detail, date: r.date, time };
+              return { id: r.id, account: r.account, type: r.type, event: r.detail, date: r.date, time };
             })
             .sort((a, b) => (a.date < b.date ? 1 : -1))
         );
@@ -416,7 +418,7 @@ export function History() {
                 <div className="divide-y divide-border border-t border-border">
                   {items.map((r) => (
                     <div
-                      key={r.event + r.date + r.time}
+                      key={r.id ?? `${r.event}-${r.date}-${r.time}`}
                       className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3"
                     >
                       <span

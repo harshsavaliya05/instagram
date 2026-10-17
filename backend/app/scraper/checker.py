@@ -1788,7 +1788,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     from datetime import datetime as _dt
     from datetime import timezone as _tz
 
-    from ..models import FollowingLink, MediaItem
+    from ..models import FollowingLink, MediaItem, ProfileCheck
     from .media_store import save_image
 
     now_epoch = int(_dt.now(_tz.utc).timestamp())
