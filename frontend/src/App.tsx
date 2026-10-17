@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AuthProvider, useAuth } from "./auth";
 import { ThemeProvider } from "./theme";
 import { Login } from "./pages/Login";
@@ -15,11 +15,33 @@ import { Settings } from "./pages/Settings";
 
 function RequireSuper({ children }: { children: ReactNode }) {
   const { currentUser, loading } = useAuth();
+  const [slow, setSlow] = useState(false);
   // Wait for the session restore before deciding: on a hard load of /team or
   // /settings the user is still null for a moment, and redirecting then threw
-  // even the super admin back to the dashboard.
+  // even the super admin back to the dashboard. But never sit on a spinner
+  // forever — after 10s offer a way out.
+  useEffect(() => {
+    if (!loading) {
+      setSlow(false);
+      return;
+    }
+    const t = setTimeout(() => setSlow(true), 10000);
+    return () => clearTimeout(t);
+  }, [loading]);
   if (loading) {
-    return <div className="p-6 text-sm text-muted-foreground">Loading your session…</div>;
+    return (
+      <div className="p-6 text-sm text-muted-foreground">
+        Loading your session…
+        {slow && (
+          <span className="mt-2 block">
+            The server is not answering.{" "}
+            <button className="font-bold underline" onClick={() => location.reload()}>
+              Reload the page
+            </button>
+          </span>
+        )}
+      </div>
+    );
   }
   if (!currentUser) return <Navigate to="/login" replace />;
   if (currentUser.role !== "super_admin") return <Navigate to="/" replace />;

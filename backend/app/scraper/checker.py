@@ -692,12 +692,20 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         # like someone reading the list.
                         await _move_cursor(page, 2)
                         if not isinstance(_res, dict) or not _res.get("ok"):
+                            # The dialog went missing for a moment (Instagram
+                            # re-renders it). The names already collected live in
+                            # window.__dlg.seen, so retrying loses nothing and
+                            # keeps a 20-minute harvest alive.
+                            _cfail += 1
                             _fallback_note(
                                 username,
-                                f"following dialog ended early at {len(_collected)}"
+                                f"following dialog not found ({_cfail}/3) at {len(_collected)}"
                                 + (f"/{expected_following}" if expected_following else ""),
                             )
-                            break
+                            if _cfail >= 3:
+                                break
+                            await asyncio.sleep(3.0 + random.random() * 3.0)
+                            continue
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
                         _off += 5
                         if expected_following > 0 and len(_collected) >= expected_following:
@@ -708,7 +716,15 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         # hanging on a number that will not move.
                         if _res.get("stalled") or len(_collected) <= _dprev:
                             _dstall += 1
-                            if _dstall >= 2:
+                            # The admin's rule: 3 chunk-reports on the SAME digit
+                            # before we treat the list as finished. One or two
+                            # quiet chunks can just be Instagram's own batch
+                            # pause — never close the harvest before the third.
+                            _set_detail(
+                                monitor_name,
+                                f"same digit {len(_collected)} · quiet {_dstall}/3 · waiting for more names…",
+                            )
+                            if _dstall >= 3:
                                 _stalled = True
                                 break
                         else:

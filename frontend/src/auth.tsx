@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, demoLogin } from "./api";
 
 export type Role = "super_admin" | "manager" | "employee";
@@ -75,15 +75,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [logout]);
 
+  const currentUserRef = useRef<CrmUser | null>(null);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  // Stable identity on purpose: if this changed whenever currentUser changed,
+  // the boot effect below (which depends on it) would restart forever —
+  // /team sat on "Loading your session…" with dozens of /auth/me calls.
   const refreshUsers = useCallback(async () => {
     try {
       const list = await api<CrmUser[]>("/users");
       setUsers(list);
     } catch {
       // Non-super roles cannot list users: show self only.
-      setUsers((prev) => (currentUser ? [currentUser, ...prev.filter((u) => u.username === currentUser.username)].slice(0, 1) : prev));
+      setUsers((prev) => {
+        const me = currentUserRef.current;
+        if (me) return [me];
+        return prev.slice(0, 1);
+      });
     }
-  }, [currentUser]);
+  }, []);
 
   // Restore session on boot. If the backend is briefly unreachable
   // (restart/deploy), keep the token and retry instead of logging out.
