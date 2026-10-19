@@ -73,31 +73,27 @@ function fmtLeft(untilSec: number): string {
 const GUIDE: { title: string; body: string }[] = [
   {
     title: "Status",
-    body: "Running: checking targets now. Idle: resting between cycles. Paused: stopped by admin. Possibly stalled: active but silent 15+ min — check backend logs.",
+    body: "Running, resting or paused. The card shows done/total targets, elapsed time and the last heartbeat.",
   },
   {
-    title: "Progress",
-    body: "Finished out of planned targets this cycle. Long catch-ups can take hours — the bar shows it moving.",
-  },
-  {
-    title: "Now checking",
-    body: "The exact session and account being scraped at this moment. Refreshes every few seconds.",
-  },
-  {
-    title: "Elapsed and last beat",
-    body: "Elapsed: how long this cycle runs. Last beat: seconds since the worker last reported. Slow progress with a fresh beat is normal.",
-  },
-  {
-    title: "Target chips",
-    body: "Done are struck through, the current one pulses green, grey are queued. Order shuffles every cycle.",
+    title: "Target cards",
+    body: "One card per session. ● LIVE is the session working now; the bar and the count show finished targets; ▶ marks the account being checked.",
   },
   {
     title: "Live digits",
-    body: "Under the current target: the running stage, a stopwatch, and real counters — posts scanned, stories seen, or following-list items fetched (855/2010). Cools down = Instagram rate-limited that session, it resumes by itself.",
+    body: "The stage chip shows what the account is doing: opening session, login, profile, posts, following list or page scroll. The stopwatch and counters are real, e.g. following-list items fetched 855/2010.",
   },
   {
-    title: "Rhythm",
-    body: "No fixed times. Each wait is rolled fresh around the base interval, never repeating. A cycle never overlaps the previous one.",
+    title: "Following bar",
+    body: "Names fetched vs the account's real count. “list capped” means Instagram stopped showing more: 95%+ is saved, below 95% retries next cycle.",
+  },
+  {
+    title: "Saved to database",
+    body: "The green panel lists each following list actually written to the database, with saved/expected names.",
+  },
+  {
+    title: "Rest and next cycle",
+    body: "Waits are random: “human-paced rest” shows the next target, and the green line shows when the next cycle starts.",
   },
 ];
 
@@ -360,7 +356,7 @@ export function Cycle() {
         )}
         {c?.stalled && (
           <p className="mt-3 text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">
-            No sign of life for 15+ minutes inside an active cycle — check backend logs. Nothing was alleged from partial work.
+            No sign of life for 15+ minutes inside an active cycle. Nothing was stored from partial work.
           </p>
         )}
       </div>
