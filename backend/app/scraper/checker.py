@@ -313,6 +313,24 @@ def _baseline_acceptable(fetched_len: int, expected: int, *, diff: bool = False)
     return fetched_len * 100 >= expected * pct
 
 
+def _count_move_detail(prev: int, new: int, saved: int | None) -> str | None:
+    """Plain words when a following COUNT moved, else None.
+
+    A count can move while the name list yields nothing new: Instagram hides a
+    tail of big lists (2013 on the profile, 1970 names visible), so "Followed
+    X" would be a lie. "The count moved" is still a fact the admin wants to
+    see, and this says exactly what it is.
+    """
+    if prev < 0 or new < 0 or prev == new:
+        return None
+    why = ""
+    if saved is None:
+        why = " · list not captured this cycle"
+    elif saved < new:
+        why = f" · {new - saved} names not exposed by Instagram"
+    return f"Following count {prev} → {new} ({new - prev:+d}){why}"
+
+
 def backoff_active(monitor_name: str) -> bool:
     return _backoff_until.get(monitor_name, 0.0) > time.time()
 
@@ -1366,6 +1384,10 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
             # Exact digits, public AND private: web_profile_info returns real
             # counts even for private accounts. Zero stays "—" for private
             # (hidden) but shows as 0 for public (genuinely empty).
+            # The count the UI shows right now. If it moves, say so even when no
+            # name list is fetched on this path (a capped list proves nothing,
+            # the count is still a fact).
+            _api_prev_fing = parse_count(target.following or "")
             if fresh.is_private:
                 if fresh.media_count > 0:
                     target.posts = fresh.media_count
@@ -1377,6 +1399,15 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                 target.following = str(max(0, fresh.following))
                 target.bio = (fresh.bio or "")[:500]
             # Avatar (public AND private) is handled by _avatar_decision above.
+            _api_move = _count_move_detail(
+                _api_prev_fing, parse_count(target.following or ""), None
+            )
+            if _api_move:
+                events.append((Event(
+                    type="Following change",
+                    detail=_api_move,
+                    caption=_api_move,
+                ), _profile_link(fresh.username), ""))
 
             db.add(ProfileCheck(
                 target_id=target.id, observed_username=fresh.username.lower(),
@@ -1461,6 +1492,11 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
             if fb:
                 try:
                     events_list: list[str] = []
+                    # The count the UI shows *before* this check. If it moves,
+                    # that is worth saying on its own — the name list often
+                    # cannot prove it (Instagram hides the tail of big lists).
+                    _prev_fing = parse_count(target.following or "")
+                    _fired_names = False
 
                     # 0. Private/public status sync (page banner is the same
                     # signal the user sees: "This profile is private").
@@ -1769,7 +1805,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 int(len(fresh_following) * 100 / total_fing)
                                 if total_fing else 0
                             )
-                            events_list.append(
+                            events_list.insert(
+                                0,
                                 f"Following list too short ({len(fresh_following)}/{total_fing or '?'}"
                                 + (f" · {_pct}%" if total_fing else "")
                                 + "), not stored · retry next cycle"
@@ -1803,6 +1840,9 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                         fire_gone = False
                                 else:
                                     _follow_suspect.pop(target.id, None)
+                                # Name-level rows are about to exist: the count
+                                # row below must not repeat the same change.
+                                _fired_names = bool(came) or (fire_gone and bool(gone))
                                 for u in came:
                                     db.add(Detection(
                                         account=tuname,
@@ -1838,6 +1878,22 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 for k, u in fresh_users.items():
                                     if k not in have:
                                         db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
+                                if not _fired_names:
+                                    # Nothing changed by name: say what the list
+                                    # actually gave, so "no row" stays readable.
+                                    # Front of the list: the summary keeps only
+                                    # the first two notes, and this one matters.
+                                    events_list.insert(
+                                        0,
+                                        "Following list checked · "
+                                        f"{len(fresh_users)} names"
+                                        + (
+                                            f" ({total_fing} on profile · "
+                                            f"{total_fing - len(fresh_users)} not exposed by Instagram)"
+                                            if total_fing > len(fresh_users)
+                                            else ""
+                                        ),
+                                    )
                             # Real save happened (committed just below): the
                             # Cycle page will show this once the commit lands.
                             _save_rec = (len(fresh_users), total_fing)
@@ -1867,6 +1923,23 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     if fb.get("bio"):
                         target.bio = fb["bio"][:500]
                     # Avatar already handled by _avatar_decision above.
+                    # The count moved but no name row fired? Say it plainly: the
+                    # visible list can be capped and still the count is a fact.
+                    _move = _count_move_detail(
+                        _prev_fing,
+                        parse_count(target.following or ""),
+                        _save_rec[0] if _save_rec else None,
+                    )
+                    if _move and not _fired_names:
+                        db.add(Detection(
+                            account=tuname,
+                            type="Following change",
+                            detail=_move[:500],
+                            caption=_move[:1000],
+                            link="",
+                            person="",
+                        ))
+                        target.last_activity = "; ".join(([_move] + events_list)[:2])
                     if monitor is not None:
                         monitor.last_check = _stamp()
                         if monitor.status in ("Unverified", "Expiring"):
