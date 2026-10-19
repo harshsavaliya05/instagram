@@ -258,9 +258,11 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
 export async function demoLogin(username: string, password: string): Promise<{ token: string; user: any }> {
   if (!DEMO_MODE) throw new Error("demoLogin only works in demo mode");
   // Demo credentials: the exported users.json holds bcrypt hashes, which the
-  // browser cannot verify — the demo account is fixed instead.
-  if (username === "harsh" && password === "REMOVED-SECRET") {
+  // browser cannot verify — the demo account is fixed instead. It is a demo
+  // account for a public static page, so it is deliberately NOT the real app
+  // password: whatever stands here is readable by anyone who opens the bundle.
+  if (username === "harsh" && password === "demo") {
     return { token: "demo-token", user: { username: "harsh", role: "super_admin" } };
   }
-  throw new ApiError(401, "Invalid credentials (demo: harsh / REMOVED-SECRET)");
+  throw new ApiError(401, "Invalid credentials (demo: harsh / demo)");
 }
