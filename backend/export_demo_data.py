@@ -57,8 +57,56 @@ with open(os.path.join(out_dir, "detections.json"), "w", encoding="utf-8") as f:
 print(f"✓ detections.json: {len(det_rows)} rows")
 
 export(AppLog, "logs.json")
-export(FollowingLink, "following_links.json")
-export(MediaItem, "media_items.json")
+# following_links.json / media_items.json used to ship here (~900 KB) but no
+# page in the demo ever reads them, so they were pure dead weight in the bundle.
+
+
+def sync_media():
+    """Copy every cover/avatar the demo rows point at into public/media.
+
+    The bundle has to stand alone. Files that exist only in backend/media used
+    to 404 on the real site while `vite preview` hid the problem by proxying
+    /media straight to the backend — so missing files are printed loudly.
+    """
+    import shutil
+
+    from app.scraper.media_store import MEDIA_DIR
+
+    dst = "/home/harsh/insta-crm/frontend/public/media"
+    os.makedirs(dst, exist_ok=True)
+    wanted: set[str] = set()
+    for name in os.listdir(out_dir):
+        if not name.endswith(".json"):
+            continue
+        data = json.load(open(os.path.join(out_dir, name), encoding="utf-8"))
+        for row in data if isinstance(data, list) else []:
+            if not isinstance(row, dict):
+                continue
+            for val in row.values():
+                if not isinstance(val, str):
+                    continue
+                if val.startswith("/media/"):
+                    wanted.add(os.path.basename(val))
+                elif val.startswith("http") and "/media/" in val:
+                    wanted.add(os.path.basename(val.split("/media/")[-1]))
+
+    copied, missing = 0, []
+    for n in sorted(wanted):
+        target = os.path.join(dst, n)
+        if os.path.exists(target):
+            continue
+        source = os.path.join(str(MEDIA_DIR), n)
+        if os.path.exists(source):
+            shutil.copy2(source, target)
+            copied += 1
+        else:
+            missing.append(n)
+    print(f"✓ media: {copied} copied · {len(wanted)} referenced · {len(missing)} missing")
+    for n in missing:
+        print("   missing:", n)
+
+
+sync_media()
 
 db.close()
-print("\n✓ Sab data export ho gaya → frontend/public/demo_data/")
+print("\n✓ Demo data exported to frontend/public/demo_data/")

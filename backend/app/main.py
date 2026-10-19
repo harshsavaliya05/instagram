@@ -41,6 +41,22 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def reject_nul_bytes(request, call_next):
+    """Refuse NUL bytes before they ever reach a handler.
+
+    `GET /activity?account=%00` used to hit the database and raise a server
+    error; in a browser the 500 arrived without CORS headers, so the console
+    reported a misleading "blocked by CORS policy" instead of the real cause.
+    """
+    if "\x00" in request.url.path or "%00" in request.url.query.lower():
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Invalid character in the request."},
+        )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def security_headers(request, call_next):
     try:
         response = await call_next(request)

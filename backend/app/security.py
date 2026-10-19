@@ -26,13 +26,13 @@ def make_token(username: str, role: str) -> str:
         minutes=settings.JWT_EXPIRE_MINUTES
     )
     return jwt.encode(
-        {"sub": username, "role": role, "exp": exp}, settings.JWT_SECRET, algorithm=ALGO
+        {"sub": username, "role": role, "exp": exp}, settings.jwt_secret, algorithm=ALGO
     )
 
 
 def read_token(token: str) -> dict | None:
     try:
-        return jwt.decode(token, settings.JWT_SECRET, algorithms=[ALGO])
+        return jwt.decode(token, settings.jwt_secret, algorithms=[ALGO])
     except jwt.PyJWTError:
         return None
 

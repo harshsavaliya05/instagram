@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bell,
   CalendarDays,
@@ -94,6 +94,22 @@ export function Sidebar({
   const { logout, currentUser } = useAuth();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // The "/" key on the search box is only honest if it actually works.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const typing =
+        !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (typing || !searchRef.current) return;
+      e.preventDefault();
+      searchRef.current.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const q = query.trim().toLowerCase();
   const role = currentUser?.role ?? "super_admin";
@@ -149,6 +165,7 @@ export function Sidebar({
             <div className="flex items-center gap-2 rounded-full border border-transparent bg-background px-4 py-3 transition-colors focus-within:border-foreground/30 focus-within:bg-card">
               <Search size={14} className="shrink-0 text-muted-foreground" />
               <input
+                ref={searchRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search menu"

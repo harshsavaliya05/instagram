@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgGridReact } from "ag-grid-react";
 import { type ColDef, type ICellRendererParams } from "ag-grid-community";
 import { CalendarDays, Download, Eye, ExternalLink, Play, X } from "lucide-react";
@@ -7,6 +7,7 @@ import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { api, ApiError } from "../api";
 import { cn } from "../lib/utils";
+import { useDialog } from "../components/useDialog";
 
 const FILTERS = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile update", "Following change"] as const;
 
@@ -41,6 +42,36 @@ function mediaSrc(url?: string): string {
   return `${base}/media/${url}`;
 }
 
+/** Image that can never show a broken-image icon.
+
+ * A cover can be missing (an old detection whose file was never re-fetched, or
+ * a download that failed), and a browser renders that as an ugly broken icon.
+ * On error we swap in the same quiet placeholder the "no media" case uses.
+ */
+function MediaImg({
+  src,
+  alt,
+  className,
+  fallback,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  fallback?: ReactNode;
+}) {
+  const [bad, setBad] = useState(false);
+  if (bad || !src) return <>{fallback ?? null}</>;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      referrerPolicy="no-referrer"
+      onError={() => setBad(true)}
+    />
+  );
+}
+
 type Row = {
   account: string;
   type: string;
@@ -70,11 +101,11 @@ type ApiRow = {
 };
 
 const TONES: Record<string, string> = {
-  "New post": "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  "New post": "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
   "New reel": "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   "New story": "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   Deleted: "bg-red-500/10 text-[#9e0a0a] dark:text-red-400",
-  "Username watch": "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  "Username watch": "bg-amber-500/10 text-amber-800 dark:text-amber-300",
   "Profile update": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Profile change": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Following change": "bg-pink-500/10 text-pink-700 dark:text-pink-300",
@@ -106,6 +137,7 @@ export function Activity() {
   const [preset, setPreset] = useState<string | null>("60");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Row | null>(null);
+  const dialog = useDialog(!!selected, () => setSelected(null), "Detection details");
   const [checked, setChecked] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -121,7 +153,8 @@ export function Activity() {
             type: filter,
             date_from: from || "2020-01-01",
             date_to: to || "2999-12-31",
-            limit: 500,
+            // Well above the 500 that used to silently cut long ranges off.
+            limit: 2000,
           },
         });
         if (!live) return;
@@ -182,7 +215,7 @@ export function Activity() {
     () => [
       { field: "account", headerName: "Account", sortable: true, filter: true, minWidth: 190 },
       { field: "type", headerName: "Type", sortable: true, filter: true, cellRenderer: TypeBadge, minWidth: 140 },
-      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 1, minWidth: 260 },
+      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 1, minWidth: 260, tooltipField: "detail" },
       { field: "date", headerName: "Date", sortable: true, filter: true, width: 125 },
       { field: "detected", headerName: "Detected", sortable: true, width: 115 },
       {
@@ -228,6 +261,7 @@ export function Activity() {
             <CalendarDays size={14} className="shrink-0 text-muted-foreground" />
             <input
               type="date"
+              aria-label="From date"
               value={from}
               max={to}
               onChange={(e) => {
@@ -241,6 +275,7 @@ export function Activity() {
           <label className="flex h-12 min-w-0 flex-1 items-center rounded-full border border-border bg-card px-3 text-sm sm:flex-none">
             <input
               type="date"
+              aria-label="To date"
               value={to}
               min={from}
               onChange={(e) => {
@@ -263,6 +298,7 @@ export function Activity() {
           <button
             key={r.label}
             onClick={() => setRange(r.key, r.days as number | null)}
+            aria-pressed={preset === r.key}
             className={cn(
               "h-9 rounded-full px-3.5 text-[13px] font-bold transition-colors",
               preset === r.key
@@ -286,6 +322,7 @@ export function Activity() {
           <button
             key={f}
             onClick={() => setFilter(f)}
+            aria-pressed={filter === f}
             className={cn(
               "h-10 rounded-full px-4 text-[14px] font-bold transition-colors",
               filter === f
@@ -305,25 +342,26 @@ export function Activity() {
         </button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card">
-        <AgGridReact<Row>
-          ref={gridRef}
-          theme={theme === "dark" ? darkGrid : lightGrid}
-          rowData={rows}
-          columnDefs={cols}
-          defaultColDef={{ sortable: true, filter: true, resizable: true }}
-          rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true }}
-          onSelectionChanged={() =>
-            setChecked(gridRef.current?.api.getSelectedRows().length ?? 0)
-          }
-          pagination
-          paginationPageSize={25}
-          paginationPageSizeSelector={[25, 50, 100]}
-          popupParent={document.body}
-          domLayout="autoHeight"
-        />
-      </div>
-      {rows.length === 0 && (
+      {rows.length > 0 ? (
+        <div className="rounded-2xl border border-border bg-card">
+          <AgGridReact<Row>
+            ref={gridRef}
+            theme={theme === "dark" ? darkGrid : lightGrid}
+            rowData={rows}
+            columnDefs={cols}
+            defaultColDef={{ sortable: true, filter: true, resizable: true }}
+            rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true }}
+            onSelectionChanged={() =>
+              setChecked(gridRef.current?.api.getSelectedRows().length ?? 0)
+            }
+            pagination
+            paginationPageSize={25}
+            paginationPageSizeSelector={[25, 50, 100]}
+            popupParent={document.body}
+            domLayout="autoHeight"
+          />
+        </div>
+      ) : (
         <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           No activity in this range. Widen the dates or clear the search.
         </p>
@@ -332,6 +370,7 @@ export function Activity() {
       {selected && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={() => setSelected(null)}>
           <div
+            {...dialog}
             className="h-full w-full max-w-md overflow-y-auto bg-background p-6 text-foreground shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -362,11 +401,11 @@ export function Activity() {
                   <div className="text-center">
                     <div className="flex h-20 w-20 items-center justify-center rounded-full bg-background border border-border text-[22px] font-bold text-muted-foreground overflow-hidden">
                       {selected.oldText ? (
-                        <img
+                        <MediaImg
                           src={mediaSrc(selected.oldText)}
                           alt="Old photo"
                           className="h-full w-full object-cover"
-                          referrerPolicy="no-referrer"
+                          fallback={selected.account.slice(0, 1).toUpperCase()}
                         />
                       ) : (
                         selected.account.slice(0, 1).toUpperCase()
@@ -378,17 +417,17 @@ export function Activity() {
                   <div className="text-center">
                     <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald-500 bg-background text-[22px] font-bold text-foreground overflow-hidden">
                       {(selected.newText || selected.mediaUrl) ? (
-                        <img
+                        <MediaImg
                           src={mediaSrc(selected.newText || selected.mediaUrl)}
                           alt="New profile pic"
                           className="h-full w-full object-cover"
-                          referrerPolicy="no-referrer"
+                          fallback={selected.account.slice(0, 1).toUpperCase()}
                         />
                       ) : (
                         selected.account.slice(0, 1).toUpperCase()
                       )}
                     </div>
-                    <p className="mt-2 text-[12px] font-bold text-emerald-700 dark:text-emerald-300">New photo</p>
+                    <p className="mt-2 text-[12px] font-bold text-emerald-800 dark:text-emerald-300">New photo</p>
                   </div>
                 </div>
               ) : selected.type === "Following change" && selected.person ? (
@@ -437,11 +476,21 @@ export function Activity() {
               ) : selected.type === "New reel" ? (
                 <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[28px] bg-muted border border-border">
                   {selected.mediaUrl ? (
-                    <img
+                    <MediaImg
                       src={mediaSrc(selected.mediaUrl)}
                       alt="Reel preview"
                       className="h-full w-full object-cover"
-                      referrerPolicy="no-referrer"
+                      fallback={
+                        <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
+                          <Eye size={26} />
+                          <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
+                            Reel preview
+                          </p>
+                          <p className="mt-1 px-6 text-center text-[12px]">
+                            Video appears here once the scraper saves real media.
+                          </p>
+                        </div>
+                      }
                     />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
@@ -465,11 +514,21 @@ export function Activity() {
                 </div>
               ) : selected.mediaUrl ? (
                 <div className="overflow-hidden rounded-2xl border border-border bg-black/5">
-                  <img
+                  <MediaImg
                     src={mediaSrc(selected.mediaUrl)}
                     alt="Media preview"
                     className="w-full object-cover max-h-[420px]"
-                    referrerPolicy="no-referrer"
+                    fallback={
+                      <div className="flex aspect-square w-full flex-col items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                        <Eye size={26} />
+                        <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
+                          Post preview
+                        </p>
+                        <p className="mt-1 px-6 text-center text-[12px]">
+                          Cover not stored for this event.
+                        </p>
+                      </div>
+                    }
                   />
                 </div>
               ) : (

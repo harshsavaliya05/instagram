@@ -1,5 +1,6 @@
 # secrets + local runtime data (never commit)
 backend/.env
+backend/.jwt_secret
 backend/.sessions/
 backend/.login-profiles/
 backend/media/

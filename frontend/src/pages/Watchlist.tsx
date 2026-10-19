@@ -8,11 +8,12 @@ import { useAuth } from "../auth";
 import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { useTheme } from "../theme";
-import { cn } from "../lib/utils";
+import { cn, plural } from "../lib/utils";
+import { useDialog } from "../components/useDialog";
 
 const STATUS_TONE: Record<Target["status"], string> = {
-  active: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  private: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  active: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+  private: "bg-amber-500/10 text-amber-800 dark:text-amber-300",
   not_found: "bg-red-500/10 text-[#9e0a0a] dark:text-red-400",
 };
 
@@ -105,6 +106,9 @@ export function Watchlist() {
   const [checked, setChecked] = useState(0);
   const [profile, setProfile] = useState<Target | null>(null);
   const [avatarError, setAvatarError] = useState<Record<string, boolean>>({});
+  const profileDialog = useDialog(!!profile, () => setProfile(null), "Saved profile");
+  const confirmDialog = useDialog(!!confirm, () => setConfirm(null), "Remove account");
+  const editDialog = useDialog(!!editing, () => setEditing(null), "Rename username");
   const gridRef = useRef<AgGridReact<Target>>(null);
 
   const rows = useMemo(
@@ -142,7 +146,7 @@ export function Watchlist() {
       { field: "status", headerName: "Status", sortable: true, filter: true, cellRenderer: StatusBadge, width: 130 },
       { field: "posts", headerName: "Posts", sortable: true, filter: true, width: 100 },
       { field: "lastCheck", headerName: "Last check", sortable: true, width: 130 },
-      { field: "lastActivity", headerName: "Last activity", sortable: true, filter: true, flex: 1, minWidth: 240 },
+      { field: "lastActivity", headerName: "Last activity", sortable: true, filter: true, flex: 1, minWidth: 240, tooltipField: "lastActivity" },
       { field: "monitor", headerName: "Monitor", sortable: true, filter: true, width: 130 },
       ...(isSuper
         ? [
@@ -243,7 +247,7 @@ export function Watchlist() {
           Watchlist
         </p>
         <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-[-0.5px]">
-          {rows.length} accounts monitored
+          {plural(items.length, "account")} monitored
         </h1>
         <p className="mt-1 text-[14px] text-muted-foreground">
           {isSuper
@@ -253,6 +257,17 @@ export function Watchlist() {
         {loadError && (
           <p className="mt-1 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400">
             {loadError}
+          </p>
+        )}
+        {/* Add / remove errors used to be written into the rename dialog's
+            state and then never shown. They belong right here, where the
+            action was taken. */}
+        {editError && !editing && (
+          <p
+            role="alert"
+            className="mt-2 rounded-2xl border border-[#e60023]/30 bg-[#e60023]/5 px-4 py-2 text-[14px] font-medium text-[#9e0a0a] dark:text-red-400"
+          >
+            {editError}
           </p>
         )}
       </div>
@@ -288,28 +303,37 @@ export function Watchlist() {
         </button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card">
-        <AgGridReact<Target>
-          ref={gridRef}
-          theme={theme === "dark" ? darkGrid : lightGrid}
-          rowData={rows}
-          columnDefs={cols}
-          defaultColDef={{ sortable: true, filter: true, resizable: true }}
-          rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true }}
-          onSelectionChanged={() =>
-            setChecked(gridRef.current?.api.getSelectedRows().length ?? 0)
-          }
-          pagination
-          paginationPageSize={25}
-          paginationPageSizeSelector={[25, 50, 100]}
-          popupParent={document.body}
-          domLayout="autoHeight"
-        />
-      </div>
+      {rows.length > 0 ? (
+        <div className="rounded-2xl border border-border bg-card">
+          <AgGridReact<Target>
+            ref={gridRef}
+            theme={theme === "dark" ? darkGrid : lightGrid}
+            rowData={rows}
+            columnDefs={cols}
+            defaultColDef={{ sortable: true, filter: true, resizable: true }}
+            rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true }}
+            onSelectionChanged={() =>
+              setChecked(gridRef.current?.api.getSelectedRows().length ?? 0)
+            }
+            pagination
+            paginationPageSize={25}
+            paginationPageSizeSelector={[25, 50, 100]}
+            popupParent={document.body}
+            domLayout="autoHeight"
+          />
+        </div>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          {q
+            ? "No account matches that search."
+            : "No accounts yet. Add a username to start monitoring it."}
+        </p>
+      )}
 
       {profile && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={() => setProfile(null)}>
           <div
+            {...profileDialog}
             className="h-full w-full max-w-md overflow-y-auto bg-background p-6 text-foreground shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -405,13 +429,13 @@ export function Watchlist() {
 
       {confirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
+          <div {...confirmDialog} className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">
               Remove this account?
             </h2>
             <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-              {confirm} will stop being checked. Its saved history stays in
-              the database. Are you sure?
+              {confirm} will stop being checked. Its saved history stays
+              available. Are you sure?
             </p>
             <div className="mt-5 flex gap-2">
               <button
@@ -433,7 +457,7 @@ export function Watchlist() {
 
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
+          <div {...editDialog} className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">
               Rename username
             </h2>

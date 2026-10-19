@@ -1,7 +1,13 @@
 """Seed essential data (admin user and default settings).
 
 Run: python -m app.seed (from backend/ with venv).
+
+The first super-admin password comes from ADMIN_PASSWORD. If that is not set a
+random one is generated and printed once — a password that lives in the source
+code is a password every reader has.
 """
+
+import secrets
 
 from .db import Base, SessionLocal, engine
 from .models import Setting, User
@@ -11,14 +17,19 @@ Base.metadata.create_all(bind=engine)
 db = SessionLocal()
 
 if not db.query(User).filter_by(username="harsh").first():
+    import os
+
+    password = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(12)
     db.add(
         User(
             username="harsh",
-            password_hash=hash_password("REMOVED-SECRET"),
+            password_hash=hash_password(password),
             role="super_admin",
             active=True,
         )
     )
+    print(f"Created super admin 'harsh' with password: {password}")
+    print("Set ADMIN_PASSWORD before seeding to choose it yourself.")
 
 defaults = {
     "day_interval": "30",

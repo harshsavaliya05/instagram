@@ -16,6 +16,7 @@ import { cn } from "../lib/utils";
 
 type DashOut = {
   targets: number;
+  paused?: boolean;
   sessions: { total: number; live: number };
   latest: { id?: number; account: string; type: string; detail: string; detected: string }[];
 };
@@ -161,11 +162,15 @@ export function Dashboard() {
   }, []);
 
   const WEEK = week;
-  const sessionsLive = dash?.sessions?.live ?? sessions.filter((s) => s.status === "Live").length;
+  const paused = sched?.paused ?? dash?.paused ?? false;
+  const sessionsLive = dash?.sessions?.live ?? 0;
   const sessionsTotal = dash?.sessions?.total ?? sessions.length;
-  const attention = sessions.filter((s) => s.status !== "Live").length;
-  const allPaused =
-    !!sched?.paused && attention === sessionsTotal && sessionsTotal > 0;
+  // While scraping is stopped, a session that is not "Live" is not a problem —
+  // it is stopped on purpose. Counting those as "attention needed" is exactly
+  // the contradiction this page used to show ("2 needed" under "nothing
+  // pending"), so paused means zero.
+  const attention = paused ? 0 : sessions.filter((s) => s.status !== "Live").length;
+  const allPaused = paused && sessionsTotal > 0;
 
   const STATS = [
     {
@@ -220,11 +225,11 @@ export function Dashboard() {
         time: timeAgo(e.detected),
         tone:
           e.type === "New post"
-            ? "text-emerald-600 dark:text-emerald-300"
+            ? "text-emerald-800 dark:text-emerald-300"
             : e.type === "New story"
               ? "text-sky-600 dark:text-sky-300"
               : e.type === "Username watch"
-                ? "text-amber-600 dark:text-amber-300"
+                ? "text-amber-800 dark:text-amber-300"
                 : e.type === "New reel"
                   ? "text-violet-600 dark:text-violet-300"
                   : e.type === "Following change"
@@ -314,8 +319,8 @@ export function Dashboard() {
               className={cn(
                 "mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold",
                 s.up
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                  : "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                  ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                  : "bg-amber-500/10 text-amber-800 dark:text-amber-300"
               )}
             >
               {s.up ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
@@ -482,8 +487,8 @@ export function Dashboard() {
                   className={cn(
                     "rounded-full px-2.5 py-1 text-[11px] font-medium",
                     s.status === "Live"
-                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                      : "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                      ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                      : "bg-amber-500/10 text-amber-800 dark:text-amber-300"
                   )}
                 >
                   {s.status}

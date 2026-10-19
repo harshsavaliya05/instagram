@@ -45,9 +45,6 @@ const DEMO_MAP: Record<string, string> = {
   "/users": "users",
   "/targets": "targets",
   "/monitor_targets": "monitor_targets",
-  "/following_links": "following_links",
-  "/media_items": "media_items",
-  "/logs": "logs",
 };
 
 export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
@@ -69,12 +66,24 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
       return all as T;
     }
     // /activity + /data/activity → detections with camelCase fields for the Activity page.
-    // Newest first, manual scrapes hidden.
+    // Newest first, manual scrapes hidden. The page's filters (type, search,
+    // date range, limit) are applied here too — otherwise every chip looked
+    // broken in the demo: clicking "Deleted" still showed all rows.
     if (key === "/activity" || key === "/data/activity") {
       const rows = (await demoGet("detections")) as any[];
+      const p = opts.params ?? {};
+      const acc = String(p.account ?? "").toLowerCase();
+      const typ = String(p.type ?? "All");
+      const from = String(p.date_from ?? "2020-01-01");
+      const to = String(p.date_to ?? "2999-12-31");
+      const limit = Number(p.limit ?? 500) || 500;
       return rows
         .filter((r) => r.type !== "Manual scrape")
+        .filter((r) => !acc || String(r.account ?? "").toLowerCase().includes(acc))
+        .filter((r) => typ === "All" || (typ === "Profile update" ? (r.type === "Profile update" || r.type === "Profile change") : r.type === typ))
+        .filter((r) => String(r.date ?? "") >= from && String(r.date ?? "") <= to)
         .sort((a, b) => String(b.detected_at ?? "").localeCompare(String(a.detected_at ?? "")))
+        .slice(0, limit)
         .map((r) => ({ ...r, oldText: r.old_text, newText: r.new_text })) as T;
     }
     // /sessions → monitors enriched with their assigned target usernames
@@ -96,6 +105,23 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
           .filter(Boolean),
       })) as T;
     }
+    // /logs → the demo snapshot stores created_at; the page reads `time`, so
+    // the column used to render blank. Tone filter and limit apply too.
+    if (key === "/logs") {
+      const rows = (await demoGet("logs")) as any[];
+      const tone = String(opts.params?.tone ?? "All");
+      const limit = Number(opts.params?.limit ?? 200) || 200;
+      return rows
+        .filter((r) => tone === "All" || r.tone === tone)
+        .slice(-limit)
+        .reverse()
+        .map((r) => ({
+          id: r.id,
+          tone: r.tone,
+          message: r.message,
+          time: r.time ?? r.created_at,
+        })) as T;
+    }
     // /auth/me → first user
     if (key === "/auth/me") {
       const users = await demoGet("users");
@@ -110,11 +136,12 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
       ]);
       return {
         targets: Array.isArray(targets) ? targets.length : 0,
+        // The demo snapshot was taken while scraping was stopped, so nothing
+        // is live — reporting "2 / 2" next to a Paused pill was a lie.
+        paused: true,
         sessions: {
           total: Array.isArray(monitors) ? monitors.length : 0,
-          live: Array.isArray(monitors)
-            ? monitors.filter((m: any) => String(m.status).toLowerCase() === "live").length
-            : 0,
+          live: 0,
         },
         latest: (Array.isArray(detections) ? detections : [])
           .filter((d: any) => d.type !== "Manual scrape")

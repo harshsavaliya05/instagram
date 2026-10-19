@@ -10,7 +10,10 @@ const ThemeContext = createContext<{
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("crm-theme") as Theme | null;
-    return saved === "light" || saved === "dark" ? saved : "dark";
+    if (saved === "light" || saved === "dark") return saved;
+    // First visit: follow the machine's setting instead of forcing dark on
+    // someone whose whole desktop is light. Their own toggle always wins.
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   });
 
   useEffect(() => {

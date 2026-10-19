@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, Download, Search, X } from "lucide-react";
 import { downloadExcel } from "../exportExcel";
 import { api, ApiError } from "../api";
-import { cn } from "../lib/utils";
+import { cn, plural } from "../lib/utils";
 
 type HItem = {
   id?: number;
@@ -34,11 +34,11 @@ type TargetMini = {
 const TYPES = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile update", "Following change"];
 
 const TONES: Record<string, string> = {
-  "New post": "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  "New post": "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
   "New reel": "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   "New story": "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   Deleted: "bg-red-500/10 text-[#9e0a0a] dark:text-red-400",
-  "Username watch": "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  "Username watch": "bg-amber-500/10 text-amber-800 dark:text-amber-300",
   "Profile update": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Profile change": "bg-teal-500/10 text-teal-700 dark:text-teal-300",
   "Following change": "bg-pink-500/10 text-pink-700 dark:text-pink-300",
@@ -266,6 +266,7 @@ export function History() {
           <CalendarDays size={14} className="shrink-0 text-muted-foreground" />
           <input
             type="date"
+            aria-label="From date"
             value={from}
             max={to}
             onChange={(e) => setFrom(e.target.value)}
@@ -276,6 +277,7 @@ export function History() {
         <label className="flex h-12 min-w-0 flex-1 items-center rounded-full border border-border bg-card px-3 text-sm sm:max-w-[210px]">
           <input
             type="date"
+            aria-label="To date"
             value={to}
             min={from}
             onChange={(e) => setTo(e.target.value)}
@@ -338,7 +340,7 @@ export function History() {
                 {profile?.bio ?? "Profile data loads with the watchlist record."}
               </p>
               <p className="mt-0.5 text-[13px] text-muted-foreground">
-                {rows.length} events in range
+                {plural(rows.length, "event")} in range
               </p>
             </div>
           </div>
@@ -411,7 +413,7 @@ export function History() {
                   {monthLabel(key)}
                 </span>
                 <span className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
-                  {items.length} events
+                  {plural(items.length, "event")}
                 </span>
               </button>
               {isOpen && (

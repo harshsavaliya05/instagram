@@ -88,8 +88,8 @@ const GUIDE: { title: string; body: string }[] = [
     body: "Names fetched vs the account's real count. “list capped” means Instagram stopped showing more: 95%+ is saved, below 95% retries next cycle.",
   },
   {
-    title: "Saved to database",
-    body: "The green panel lists each following list actually written to the database, with saved/expected names.",
+    title: "Saved list",
+    body: "The green panel lists each following list actually written down, with saved/expected names.",
   },
   {
     title: "Rest and next cycle",
@@ -200,8 +200,8 @@ export function Cycle() {
         )}
         {(sched?.following_saves?.length ?? 0) > 0 && (
           <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 px-4 py-3">
-            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-              Following list saved to database
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+              Following list saved
             </p>
             <ul className="mt-1.5 space-y-1">
               {sched!.following_saves!.map((s, i) => (
@@ -209,14 +209,14 @@ export function Cycle() {
                   key={`${s.target}-${s.at}-${i}`}
                   className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
                 >
-                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="font-bold text-emerald-800 dark:text-emerald-300">
                     ✓ {s.target}
                   </span>
                   <span>
                     {s.saved}/{s.expected} saved ({s.pct}%)
                   </span>
                   {!!s.hidden && (
-                    <span className="text-amber-700 dark:text-amber-300">
+                    <span className="text-amber-800 dark:text-amber-300">
                       {s.hidden} not shown by Instagram
                     </span>
                   )}
@@ -247,7 +247,7 @@ export function Cycle() {
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[13px] font-bold">
                       {p.monitor}
-                      {live && <span className="ml-2 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">● LIVE</span>}
+                      {live && <span className="ml-2 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">● LIVE</span>}
                     </p>
                     <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
                       {doneHere}/{p.targets.length} · {pct}%
@@ -267,7 +267,7 @@ export function Cycle() {
                           className={cn(
                             "rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
                             phaseHere.startsWith("cooling")
-                              ? "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              ? "border-amber-500/60 bg-amber-500/10 text-amber-800 dark:text-amber-300"
                               : "border-border bg-muted"
                           )}
                         >
@@ -294,7 +294,7 @@ export function Cycle() {
                     </p>
                   )}
                   {live && !!detailHere && (
-                    <p className="mt-1.5 font-mono text-[11px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    <p className="mt-1.5 font-mono text-[11px] font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
                       {detailHere}
                     </p>
                   )}
@@ -304,7 +304,7 @@ export function Cycle() {
                         <span className="text-muted-foreground">
                           {fp.stalled ? "Following · stopped" : "Following fetched"}
                         </span>
-                        <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                        <span className="font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
                           {fp.fetched}/{fp.expected} · {fp.pct ?? Math.min(100, Math.round(((fp.fetched || 0) / fp.expected) * 100))}%
                         </span>
                       </div>
@@ -315,7 +315,7 @@ export function Cycle() {
                         />
                       </div>
                       {fp.stalled && (
-                        <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                        <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
                           list capped · {fp.expected - (fp.fetched || 0)} not shown by Instagram ·{" "}
                           {(fp.pct ?? 0) >= 95 ? "saving what we have…" : "too short (needs 95%) · retry next cycle"}
                         </p>
@@ -332,7 +332,7 @@ export function Cycle() {
                           className={cn(
                             "rounded-full border px-2.5 py-1 font-mono text-[11px]",
                             isCur
-                              ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-300"
+                              ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-800 dark:text-emerald-300"
                               : isDone
                                 ? "border-border bg-muted text-muted-foreground line-through"
                                 : "border-border text-muted-foreground"
@@ -348,8 +348,16 @@ export function Cycle() {
             })}
           </div>
         )}
+        {sched?.paused && (
+          <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] font-semibold text-amber-800 dark:text-amber-300">
+            Paused by admin — nothing new is being checked.
+            {sched.last_cycle && sched.last_cycle !== "never"
+              ? ` Last run finished ${sched.last_cycle}.`
+              : ""}
+          </p>
+        )}
         {sched && !sched.paused && !sched.cycle_active && (sched.cycle?.total ?? 0) > 0 && (
-          <p className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
+          <p className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300">
             ✓ Monitoring done — next cycle starts in about{" "}
             {Math.max(1, Math.round(sched.next_run_in_sec / 60))} minutes (random rhythm), not before.
           </p>

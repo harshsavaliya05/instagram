@@ -15,4 +15,12 @@ export default defineConfig({
       },
     },
   },
+  // The dev proxy above must NOT follow us into `vite preview`: preview stands
+  // in for Cloudflare, and there every file has to come from dist/. Inheriting
+  // it silently served missing media straight from the live backend, so the
+  // demo looked complete locally while 404ing in production.
+  preview: {
+    port: 4173,
+    proxy: {},
+  },
 })

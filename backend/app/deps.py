@@ -33,3 +33,14 @@ def require_roles(*roles: str):
         return user
 
     return guard
+
+
+def scraping_paused(db: Session) -> bool:
+    """True while the admin has scraping stopped.
+
+    One place for this on purpose: /sessions, /schedule/status and /dashboard
+    all have to agree, and a page that says "paused" next to a live-looking
+    counter is exactly the lie this app must never tell.
+    """
+    row = db.query(models.Setting).filter_by(key="scraping_paused").first()
+    return row is not None and (row.value or "").lower() == "true"

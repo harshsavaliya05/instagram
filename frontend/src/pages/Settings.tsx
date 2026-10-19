@@ -131,7 +131,7 @@ export function Settings() {
             <div>
               <h2 className="text-[15px] font-bold tracking-tight">Check schedule</h2>
               <p className="text-[12px] text-muted-foreground">
-                Super admin and managers only
+                Super admin only
               </p>
             </div>
           </div>
@@ -141,8 +141,8 @@ export function Settings() {
               className={cn(
                 "flex items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-bold transition-all",
                 isPaused
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
               )}
             >
               <span className="relative flex h-2 w-2">
@@ -227,7 +227,7 @@ export function Settings() {
               Save schedule
             </button>
             {saved && (
-              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 size={14} /> Saved
               </p>
             )}
@@ -349,8 +349,8 @@ export function Settings() {
                 className={cn(
                   "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold",
                   l.tone === "ok"
-                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                    : "bg-amber-500/10 text-amber-800 dark:text-amber-300"
                 )}
               >
                 {l.tone === "ok" ? "Run" : "Warning"}

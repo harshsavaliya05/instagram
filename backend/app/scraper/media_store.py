@@ -41,7 +41,13 @@ WEBP_QUALITY = 80  # visually same, ~30% smaller than JPEG
 
 
 def to_webp(data: bytes) -> bytes | None:
-    """Convert JPEG/PNG bytes to WebP. Returns None when not convertible."""
+    """Convert JPEG/PNG bytes to WebP. Returns None when not convertible.
+
+    Every downloaded cover/avatar is stored as WebP (the owner's rule), so the
+    conversion no longer depends on the result being smaller — a few images can
+    come out larger, which is fine; consistency and the folder staying small
+    matter more.
+    """
     try:
         from io import BytesIO
 
@@ -55,9 +61,57 @@ def to_webp(data: bytes) -> bytes | None:
         buf = BytesIO()
         img.save(buf, "WEBP", quality=WEBP_QUALITY, method=6)
         out = buf.getvalue()
-        return out if 0 < len(out) < len(data) else None
+        return out if out else None
     except Exception:
         return None
+
+
+_SWEEP_EVERY_SEC = 3600.0
+_WL_MAX_AGE_SEC = 86400.0  # login screenshots are transient, recreated on demand
+_last_sweep = 0.0
+
+
+def sweep_orphans(referenced: set[str], *, force: bool = False) -> list[str]:
+    """Delete media files no database row points at any more.
+
+    Why: pruning keeps only the newest 3 covers per target, and a changed
+    avatar gets a new filename. The ROWS were being deleted but the FILES were
+    not, so backend/media grew forever (69 files on disk vs 25 rows).
+
+    Safety: never touches a file that is referenced, never touches a file
+    younger than an hour (it may be written but not yet committed), and never
+    deletes login screenshots (wl_*) before they are a day old — those are
+    served live while a challenge is parked and are recreated on demand.
+
+    Throttled to once an hour unless force=True. Returns the deleted names.
+    """
+    global _last_sweep
+    now = time.monotonic()
+    if not force and now - _last_sweep < _SWEEP_EVERY_SEC:
+        return []
+    _last_sweep = now
+    removed: list[str] = []
+    wall = time.time()
+    try:
+        files = [f for f in MEDIA_DIR.iterdir() if f.is_file()]
+    except OSError:
+        return removed
+    for f in files:
+        try:
+            name = f.name
+            if name in referenced:
+                continue
+            age = wall - f.stat().st_mtime
+            if name.startswith("wl_"):
+                if age < _WL_MAX_AGE_SEC:
+                    continue
+            elif age < 3600.0:
+                continue
+            f.unlink()
+            removed.append(name)
+        except OSError:
+            continue
+    return removed
 
 
 def dir_size() -> int:

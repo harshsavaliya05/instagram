@@ -1,7 +1,9 @@
 """Delete bundled media files that no demo row references (storage saving).
 
-Keeps the current login screenshots (wl_Monitor_01*) — the login UI fetches
-those by name, so they are not judged by the JSON scan.
+Run export_demo_data.py first: it copies every referenced cover into
+public/media. Anything left unreferenced here is genuinely unused, so it goes
+— including old login screenshots, which the backend recreates on demand and
+which therefore never belong in a static bundle.
 """
 import glob
 import json
@@ -9,7 +11,6 @@ import os
 
 MEDIA = "/home/harsh/insta-crm/frontend/public/media"
 DEMO = "/home/harsh/insta-crm/frontend/public/demo_data"
-KEEP = ("wl_Monitor_01",)
 
 used = set()
 for name in os.listdir(DEMO):
@@ -28,13 +29,9 @@ for name in os.listdir(DEMO):
 
 deleted = 0
 freed = 0
-kept_orphan = []
 for path in glob.glob(os.path.join(MEDIA, "*")):
     b = os.path.basename(path)
     if b in used:
-        continue
-    if b.startswith(KEEP):
-        kept_orphan.append(b)
         continue
     freed += os.path.getsize(path)
     os.remove(path)
@@ -42,5 +39,4 @@ for path in glob.glob(os.path.join(MEDIA, "*")):
 
 print("deleted:", deleted, "files")
 print("freed MB:", round(freed / 1048576, 2))
-print("kept orphan login shots:", kept_orphan)
 print("files left:", len(glob.glob(os.path.join(MEDIA, "*"))))

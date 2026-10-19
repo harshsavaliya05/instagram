@@ -174,7 +174,83 @@ def _short(n) -> str:
     return f"{n:,}"
 
 
-def _prune_storage(db, target, keep_media: int = 3) -> None:
+def _file_name(path) -> str:
+    """'/media/abc.webp' | 'abc.webp' | 'https://host/media/abc.webp' -> 'abc.webp'.
+
+    Only the final path component is ever used, and anything with a '..' is
+    rejected, so a value from the database can never escape the media folder.
+    """
+    if not path:
+        return ""
+    name = str(path).split("?")[0].rstrip("/").split("/")[-1]
+    if not name or name in (".", "..") or ".." in name:
+        return ""
+    return name
+
+
+def _referenced_media(db) -> set[str]:
+    """Every local media filename still pointed at by a row.
+
+    Covers post/reel covers (media_items.local_path), profile photos
+    (targets.avatar_url), the last observed picture (profile_checks.pic_url)
+    and — critically — EVERY detection thumbnail (detections.media_url).
+    Detections are permanent history: their covers must never be swept, which
+    is exactly what went wrong when this list forgot them.
+    """
+    from ..models import Detection, MediaItem, ProfileCheck, Target
+
+    names: set[str] = set()
+
+    def _add(value) -> None:
+        v = str(value or "")
+        # A remote URL that merely ends in .jpg is not a local file — but a
+        # local reference is either '/media/<name>' or the bare '<name>'.
+        if "/media/" not in v and "/" in v:
+            return
+        n = _file_name(v)
+        if n and n.lower().endswith((".webp", ".jpg", ".jpeg", ".png")):
+            names.add(n)
+
+    for col in (MediaItem.local_path, MediaItem.image_url, Detection.media_url,
+                Target.avatar_url, ProfileCheck.pic_url):
+        try:
+            for (value,) in db.query(col).all():
+                _add(value)
+        except Exception:
+            continue
+    return names
+
+
+def _delete_pruned_files(names, db) -> None:
+    """Delete the files of covers that were just pruned, then sweep leftovers.
+
+    Called AFTER the commit on purpose: only once the rows are really gone may
+    a file go, so a rollback can never leave a row pointing at a missing file.
+    """
+    try:
+        from .media_store import MEDIA_DIR, sweep_orphans
+    except Exception:
+        return
+    try:
+        keep = _referenced_media(db)
+    except Exception:
+        keep = set()
+    for n in set(names or []):
+        if n in keep:
+            continue
+        try:
+            (MEDIA_DIR / n).unlink()
+        except OSError:
+            pass
+    # Slow housekeeping: old avatar files whose photo changed, and anything the
+    # earlier row-only pruning left on disk. Throttled inside the store.
+    try:
+        sweep_orphans(keep)
+    except Exception:
+        pass
+
+
+def _prune_storage(db, target, keep_media: int = 3) -> list[str]:
     """Keep the tables lean: only the newest N posts/reels per target, and
     only the CURRENT following list.
 
@@ -183,9 +259,13 @@ def _prune_storage(db, target, keep_media: int = 3) -> None:
     dead weight. The baseline for the next diff lives on the target itself
     (last_post_code / last_post_at / anchor_trail) and in the CURRENT
     FollowingLink rows, so nothing needed for detection is thrown away.
+
+    Returns the cover filenames that lost their row, for the caller to delete
+    from disk once the transaction has committed.
     """
     from ..models import FollowingLink, MediaItem
 
+    dropped: list[str] = []
     try:
         media = (
             db.query(MediaItem)
@@ -196,6 +276,9 @@ def _prune_storage(db, target, keep_media: int = 3) -> None:
         if len(media) > keep_media:
             media.sort(key=lambda r: (r.taken_at or 0, r.id or 0), reverse=True)
             for row in media[keep_media:]:
+                name = _file_name(row.local_path)
+                if name:
+                    dropped.append(name)
                 db.delete(row)
     except Exception:
         pass
@@ -208,6 +291,8 @@ def _prune_storage(db, target, keep_media: int = 3) -> None:
             db.delete(row)
     except Exception:
         pass
+
+    return dropped
 
 
 def _baseline_acceptable(fetched_len: int, expected: int, *, diff: bool = False) -> bool:
@@ -1322,8 +1407,9 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                 # the scheduler keeps skipping it forever).
                 if monitor.status in ("Unverified", "Expiring", "Session expired", "OTP needed"):
                     monitor.status = "Live"
-            _prune_storage(db, target)  # latest 3 posts + current following only
+            _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
             db.commit()
+            _delete_pruned_files(_dropped, db)  # disk goes only after the commit
             _fail_count.pop(monitor_name, None)
             _backoff_until.pop(monitor_name, None)
             await release(monitor_name)
@@ -1785,8 +1871,9 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         monitor.last_check = _stamp()
                         if monitor.status in ("Unverified", "Expiring"):
                             monitor.status = "Live"
-                    _prune_storage(db, target)  # latest 3 posts + current following only
+                    _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
                     db.commit()
+                    _delete_pruned_files(_dropped, db)  # disk goes only after the commit
                     if _save_rec is not None:
                         _publish_save(monitor_name, tuname, _save_rec[0], _save_rec[1])
                 except Exception:

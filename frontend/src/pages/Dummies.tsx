@@ -4,6 +4,7 @@ import { type Dummy } from "../data";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { cn } from "../lib/utils";
+import { useDialog } from "../components/useDialog";
 
 const CAPACITY = 5;
 
@@ -30,6 +31,8 @@ export function Dummies() {
   const [newPass, setNewPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState("");
+  const addDialog = useDialog(adding, () => setAdding(false), "Add new session");
+  const replaceDialog = useDialog(!!replacing, () => setReplacing(null), "Replace session");
   const [needCode, setNeedCode] = useState<string | null>(null);
   const [needChoice, setNeedChoice] = useState<string | null>(null);
   const [choiceOptions, setChoiceOptions] = useState<string[]>([]);
@@ -294,7 +297,7 @@ export function Dummies() {
               : `${live} of ${items.length} sessions live. Each session watches a fixed set of targets.`}
           </p>
           {scrapingPaused && (
-            <p className="mt-2 inline-block rounded-full bg-amber-500/10 px-3 py-1 text-[12px] font-bold text-amber-700 dark:text-amber-300">
+            <p className="mt-2 inline-block rounded-full bg-amber-500/10 px-3 py-1 text-[12px] font-bold text-amber-800 dark:text-amber-300">
               Scraping stopped by admin — sessions are idle, statuses frozen.
             </p>
           )}
@@ -341,14 +344,14 @@ export function Dummies() {
                 className={cn(
                   "rounded-full px-3 py-1 text-[11px] font-bold",
                   d.status === "Live"
-                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
                     : d.status === "Unverified"
                       ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
                       : d.status === "Paused"
                         ? "bg-muted text-muted-foreground"
                         : d.status === "Session expired" || d.status === "OTP needed"
                           ? "bg-red-500/10 text-[#9e0a0a] dark:text-red-400"
-                          : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          : "bg-amber-500/10 text-amber-800 dark:text-amber-300"
                 )}
               >
                 {d.status}
@@ -433,10 +436,10 @@ export function Dummies() {
 
       {adding && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
+          <div {...addDialog} className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">Add new session</h2>
             <p className="mt-1 text-[14px] text-muted-foreground">
-              Login happens right here — no terminal needed. The password
+              Login happens right here — nothing to set up. The password
               is used once and never stored.
             </p>
             <div className="mt-4 space-y-3">
@@ -489,7 +492,7 @@ export function Dummies() {
                 </p>
               )}
               {okMsg && (
-                <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400">
+                <p className="text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
                   {okMsg}
                 </p>
               )}
@@ -523,11 +526,11 @@ export function Dummies() {
 
       {replacing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
+          <div {...replaceDialog} className="w-full max-w-sm rounded-[32px] bg-card p-6 text-card-foreground shadow-xl">
             <h2 className="text-[18px] font-bold tracking-tight">Replace {replacing}</h2>
             <p className="mt-1 text-[14px] text-muted-foreground">
               Enter the new session credentials. Login happens right here —
-              no terminal needed. The password is used once and never stored.
+              nothing to set up. The password is used once and never stored.
             </p>
             <div className="mt-4 space-y-3">
               <input
@@ -583,7 +586,7 @@ export function Dummies() {
                 </p>
               )}
               {okMsg && (
-                <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400">
+                <p className="text-[13px] font-medium text-emerald-800 dark:text-emerald-300">
                   {okMsg}
                 </p>
               )}

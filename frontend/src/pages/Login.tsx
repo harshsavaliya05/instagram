@@ -88,7 +88,7 @@ export function Login() {
             <div className="od3-body">
               <h1 className="od3-h">Every deletion leaves a <em>trace.</em></h1>
               <p className="od3-sub">Posts, stories, prices — archived with proof.</p>
-              <span className="qw2"><i aria-hidden="true" />24/7 <b>· ALL SYSTEMS LIVE</b></span>
+              <span className="qw2"><i aria-hidden="true" />CHANGE TRACKING <b>· POSTS, STORIES, PRICES</b></span>
             </div>
           </div>
         </div>
