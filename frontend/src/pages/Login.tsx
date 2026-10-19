@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { useAuth } from "../auth";
 import { useTheme } from "../theme";
+import { DEMO_MODE } from "../api";
 
 export function Login() {
   const { login } = useAuth();
@@ -166,6 +167,14 @@ export function Login() {
             <button className="kv3-btn" type="submit" disabled={busy} aria-busy={busy}>
               {busy ? "[ WORKING ]" : "[ EXECUTE LOGIN ]"}
             </button>
+            {DEMO_MODE ? (
+              // The demo is a public page with no server, so its account is
+              // printed right here — it is not a secret and it is not the real
+              // app password.
+              <p className="kv3-cmd" style={{ marginTop: 14 }}>
+                demo access · user <b>harsh</b> · key <b>demo</b>
+              </p>
+            ) : null}
           </form>
         </div>
       </div>
