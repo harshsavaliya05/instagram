@@ -382,5 +382,11 @@
     "tone": "ok",
     "message": "Cycle finished · 2 sessions · 8 targets (day ~60min)",
     "created_at": "2026-10-17T12:26:23.776841+00:00"
+  },
+  {
+    "id": 86,
+    "tone": "ok",
+    "message": "Scraping resumed by admin.",
+    "created_at": "2026-10-19T05:36:38.012072+00:00"
   }
 ]

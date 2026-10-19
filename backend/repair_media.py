@@ -32,6 +32,17 @@ from app.scraper.media_store import MEDIA_DIR, to_webp
 APPLY = "--apply" in sys.argv
 SHORTCODE = re.compile(r"/(?:p|reel|tv)/([A-Za-z0-9_-]+)")
 IG_APP_ID = "936619743392459"
+# Instagram's media id is the shortcode in base64 (their own alphabet), and
+# /api/v1/media/<id>/info/ wants the number, not the shortcode: asking with the
+# shortcode answers 400 "Invalid media_id" and every cover silently failed.
+PK_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def shortcode_to_pk(code: str) -> str:
+    n = 0
+    for ch in code:
+        n = n * 64 + PK_ALPHABET.index(ch)
+    return str(n)
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
@@ -58,8 +69,10 @@ def missing_covers() -> list[tuple[str, str, str]]:
         m = SHORTCODE.search(link or "")
         if not m:
             continue  # no permalink saved: nothing to ask for
-        pk = re.sub(r"\.(webp|jpg|jpeg|png)$", "", name)
-        out.append((name, m.group(1), pk))
+        code = m.group(1)
+        if any(c not in PK_ALPHABET for c in code):
+            continue
+        out.append((name, code, shortcode_to_pk(code)))
     return out
 
 
@@ -82,7 +95,9 @@ async def fetch_cover(api, pk: str, name: str) -> bool:
     if not body:
         return False
     webp = to_webp(body)
-    (MEDIA_DIR / (pk + ".webp" if webp else name)).write_bytes(webp or body)
+    # Save under the exact name the detection row points at — writing the
+    # numeric id as the filename would leave the row broken again.
+    (MEDIA_DIR / name).write_bytes(webp or body)
     return True
 
 
