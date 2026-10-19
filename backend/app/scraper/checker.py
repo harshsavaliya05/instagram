@@ -1811,6 +1811,18 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 + (f" · {_pct}%" if total_fing else "")
                                 + "), not stored · retry next cycle"
                             )
+                            # A durable line per cycle: the live digits reset
+                            # when the cycle ends, so without this nobody can
+                            # tell afterwards how much of the list came back.
+                            db.add(AppLog(
+                                tone="warn",
+                                message=(
+                                    f"{tuname} · following list too short "
+                                    f"({len(fresh_following)}/{total_fing or '?'}"
+                                    + (f" · {_pct}%" if total_fing else "")
+                                    + ") · not stored, retry next cycle"
+                                )[:500],
+                            ))
                         else:
                             fresh_users: dict[str, str] = {}
                             for u in fresh_following:
@@ -1897,6 +1909,21 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             # Real save happened (committed just below): the
                             # Cycle page will show this once the commit lands.
                             _save_rec = (len(fresh_users), total_fing)
+                            # One durable line per cycle in Settings → Logs:
+                            # "how much came back" must survive the cycle reset.
+                            _what = (
+                                f" · {len(came)} followed"
+                                + (f", {len(gone)} unfollowed" if fire_gone else "")
+                                if _fired_names
+                                else (" · baseline" if not active_links else " · no change")
+                            )
+                            db.add(AppLog(
+                                tone="ok",
+                                message=(
+                                    f"{tuname} · following list {len(fresh_users)}/"
+                                    f"{total_fing or '?'} names{_what}"
+                                )[:500],
+                            ))
 
                     target.last_check = _stamp()
                     target.last_activity = (
