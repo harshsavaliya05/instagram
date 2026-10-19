@@ -57,10 +57,10 @@ function mediaSrc(url?: string | null): string {
     return url.startsWith("/media/") ? url : `/media/${url}`;
   }
   if (url.startsWith("/media/")) {
-    const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
     return `${base}${url}`;
   }
-  const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+  const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
   return `${base}/media/${url}`;
 }
 

@@ -34,7 +34,7 @@ function mediaSrc(url?: string): string {
     if (url.startsWith("/")) return url;
     return `/media/${url}`;
   }
-  const base = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+  const base = import.meta.env.VITE_API_URL ?? "";
   if (url.startsWith("/")) {
     return `${base}${url}`;
   }

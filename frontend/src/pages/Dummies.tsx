@@ -73,7 +73,7 @@ export function Dummies() {
   function diagSrc(url: string): string {
     if (!url) return "";
     if (url.startsWith("http://") || url.startsWith("https://")) return url;
-    const base = (import.meta.env.VITE_API_URL as string | undefined) || "http://127.0.0.1:8000";
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || "";
     return url.startsWith("/") ? `${base}${url}` : `${base}/${url}`;
   }
 
