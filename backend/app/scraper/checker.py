@@ -295,40 +295,64 @@ def _prune_storage(db, target, keep_media: int = 3) -> list[str]:
     return dropped
 
 
-def _baseline_acceptable(fetched_len: int, expected: int, *, diff: bool = False) -> bool:
+def _baseline_acceptable(
+    fetched_len: int, expected: int, *, diff: bool = False, stored_len: int = 0
+) -> bool:
     """Store when the fetch is effectively complete.
 
     A FIRST baseline accepts 95% (or a shortfall of at most 2 accounts, which
     covers the small profiles where Instagram hides one dead entry): Instagram
     caps large lists, so waiting for a perfect match means scrolling forever.
-    A DIFF against an existing list stays stricter (98%) — there a short tail
-    would look like "unfollowed". The shortfall is always recorded on the
-    target in plain words, never faked.
+
+    A DIFF against an existing list is stricter (98%) — there a short tail
+    would look like "unfollowed" — EXCEPT when the fetch is at least as long as
+    the list we already hold. Then every known name came back in the same
+    order, so the missing tail cannot be a broken scroll, it is Instagram's own
+    cap (2014 on the profile, 1973 visible); the diff still cannot invent an
+    unfollow, so 95% is the right bar. Without this a capped list is rejected
+    forever: 1973/2014 is 97%, permanently under 98%.
+
+    The shortfall is always recorded on the target in plain words, never faked.
     """
     if expected <= 0:
         return fetched_len > 0
     if fetched_len >= expected - 2:
         return True
+    if diff and stored_len > 0 and fetched_len >= stored_len:
+        return fetched_len * 100 >= expected * 95
     pct = 98 if diff else 95
     return fetched_len * 100 >= expected * pct
 
 
-def _count_move_detail(prev: int, new: int, saved: int | None) -> str | None:
+def _count_move_detail(
+    prev: int,
+    new: int,
+    saved: int | None = None,
+    fetched: int | None = None,
+    expected: int = 0,
+) -> str | None:
     """Plain words when a following COUNT moved, else None.
 
     A count can move while the name list yields nothing new: Instagram hides a
-    tail of big lists (2013 on the profile, 1970 names visible), so "Followed
-    X" would be a lie. "The count moved" is still a fact the admin wants to
-    see, and this says exactly what it is.
+    tail of big lists (2014 on the profile, 1973 visible), so "Followed X"
+    would be a lie. "The count moved" is still a fact the admin wants to see,
+    and this says exactly what the list side gave — stored, scrolled short, or
+    not visible at all. When the caller cannot know about the list yet (the API
+    path fetches later), it says nothing rather than guessing.
     """
     if prev < 0 or new < 0 or prev == new:
         return None
-    why = ""
-    if saved is None:
-        why = " · list not captured this cycle"
-    elif saved < new:
-        why = f" · {new - saved} names not exposed by Instagram"
-    return f"Following count {prev} → {new} ({new - prev:+d}){why}"
+    note = ""
+    if saved is not None:
+        if saved < new:
+            note = f" · {new - saved} names not exposed by Instagram"
+    elif fetched is not None:
+        if fetched > 0:
+            pct = f" ({fetched * 100 // expected}%)" if expected else ""
+            note = f" · list scrolled to {fetched}/{expected or '?'}{pct}, not stored"
+        else:
+            note = " · no following list visible this cycle"
+    return f"Following count {prev} → {new} ({new - prev:+d}){note}"
 
 
 def backoff_active(monitor_name: str) -> bool:
@@ -1399,8 +1423,10 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                 target.following = str(max(0, fresh.following))
                 target.bio = (fresh.bio or "")[:500]
             # Avatar (public AND private) is handled by _avatar_decision above.
+            # The list (if any) is fetched later on this path, so say nothing
+            # about it here instead of guessing.
             _api_move = _count_move_detail(
-                _api_prev_fing, parse_count(target.following or ""), None
+                _api_prev_fing, parse_count(target.following or "")
             )
             if _api_move:
                 events.append((Event(
@@ -1771,6 +1797,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     # usernames; compare full new list vs full old list, and
                     # never allege from a partial scroll.
                     fresh_following = fb.get("following_list") or []
+                    total_fing = 0  # filled below when the page gave a list
                     if fresh_following:
                         last_links = db.query(FollowingLink).filter_by(target_id=target.id).all()
                         active_links = [l for l in last_links if not l.removed]
@@ -1792,8 +1819,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         # stricter (98%): there a missing tail would read as
                         # "unfollowed". Below the bar we store NOTHING and say
                         # why — never a half list dressed up as truth.
+                        # stored_len: when we already hold a list this long, a
+                        # short tail is Instagram's cap, not a broken scroll.
                         _ok_list = _baseline_acceptable(
-                            len(fresh_following), total_fing, diff=not _first_baseline
+                            len(fresh_following),
+                            total_fing,
+                            diff=not _first_baseline,
+                            stored_len=len(active_links),
                         )
                         if not _ok_list:
                             # Partial scroll: fiction risk. Save nothing, fire
@@ -1956,6 +1988,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         _prev_fing,
                         parse_count(target.following or ""),
                         _save_rec[0] if _save_rec else None,
+                        len(fresh_following),
+                        total_fing,
                     )
                     if _move and not _fired_names:
                         db.add(Detection(
@@ -2238,12 +2272,20 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     # Re-fetch only when the stored list is NOT close to the page count.
     # A 1970-of-2010 list is complete for our purposes (Instagram hides the
     # rest); exact equality would re-fetch 40+ API pages EVERY cycle.
-    if active and not _baseline_acceptable(len(active), expected, diff=True) and not cooled:
+    if (
+        active
+        and not _baseline_acceptable(
+            len(active), expected, diff=True, stored_len=len(active)
+        )
+        and not cooled
+    ):
         _set_phase(monitor_name, "following")
         _park(db)  # following scroll can take minutes: free the connection
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
-        if not _baseline_acceptable(len(live), expected, diff=True):
+        if not _baseline_acceptable(
+            len(live), expected, diff=True, stored_len=len(active)
+        ):
             # Incomplete scroll: any diff would be fiction. Save nothing,
             # fire nothing, try again later. Reason recorded for the admin.
             _follow_cooldown_until[tid] = time.time() + 3600
