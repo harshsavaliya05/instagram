@@ -135,7 +135,12 @@ async def _has_session(st: dict) -> bool:
     from .human import pause as _hp
 
     await _hp("wl-settle", 2.0, 4.5)
-    return any(c["name"] == "sessionid" for c in await st["ctx"].cookies())
+    try:
+        return any(c["name"] == "sessionid" for c in await st["ctx"].cookies())
+    except Exception:
+        # The admin closed the login window mid-flow. Not logged in, and the
+        # caller must see a clear message instead of a traceback.
+        return False
 
 
 async def _save(st: dict, monitor: str) -> bool:
@@ -149,19 +154,125 @@ async def _save(st: dict, monitor: str) -> bool:
     return True
 
 
+async def _type_credentials(st: dict, username: str, password: str) -> bool:
+    """Type the username and password into Instagram's own form, visibly.
+
+    The admin watches this browser window, so the login must be visible:
+    fields are found by every selector Instagram has used (name=email,
+    name=username, autocomplete, type, label), scrolled into view first, then
+    filled with human keystrokes. The value is read back afterwards — a click
+    swallowed by a cookie banner would otherwise type into nothing and look
+    like "the bot does nothing".
+    """
+    page = st["page"]
+    from .human import click_human, pause as _hp, type_delay, wait_page as _wp
+
+    try:
+        await page.wait_for_selector(
+            'input[name="email"], input[name="username"], input[type="password"]',
+            timeout=15000,
+        )
+    except Exception:
+        pass
+
+    async def find_user():
+        for sel in (
+            'input[name="email"]',
+            'input[name="username"]',
+            'input[autocomplete="username"]',
+            'input[type="text"]',
+        ):
+            loc = page.locator(sel).first
+            try:
+                if await loc.count() and await loc.is_visible():
+                    return loc
+            except Exception:
+                continue
+        try:
+            loc = page.get_by_label("Mobile number, username or email").first
+            await loc.wait_for(state="visible", timeout=6000)
+            return loc
+        except Exception:
+            return None
+
+    async def find_pass():
+        for sel in ('input[name="pass"]', 'input[name="password"]', 'input[type="password"]'):
+            loc = page.locator(sel).first
+            try:
+                if await loc.count() and await loc.is_visible():
+                    return loc
+            except Exception:
+                continue
+        try:
+            loc = page.get_by_label("Password").first
+            await loc.wait_for(state="visible", timeout=6000)
+            return loc
+        except Exception:
+            return None
+
+    user_box = await find_user()
+    pass_box = await find_pass()
+    if user_box is None or pass_box is None:
+        return False
+
+    async def fill_box(box, value: str, key: str) -> bool:
+        try:
+            await box.scroll_into_view_if_needed(timeout=4000)
+        except Exception:
+            pass
+        try:
+            await click_human(page, box, key)
+        except Exception:
+            try:
+                await box.click(timeout=6000)
+            except Exception:
+                pass
+        # Never append to a value that is already there (a retry would type
+        # "harshharsh").
+        try:
+            await box.fill("")
+        except Exception:
+            pass
+        try:
+            await page.keyboard.type(value, delay=type_delay(f"{key}-type"))
+        except Exception:
+            return False
+        try:
+            got = (await box.input_value()).strip()
+        except Exception:
+            got = ""
+        if not got:
+            try:
+                await box.fill(value)
+                got = (await box.input_value()).strip()
+            except Exception:
+                got = ""
+        return got == value.strip() or bool(got)
+
+    if not await fill_box(user_box, username, "wl-user"):
+        return False
+    await _hp("wl-user-typed", 0.4, 1.1)
+    if not await fill_box(pass_box, password, "wl-pass"):
+        return False
+    await _wp(page, "wl-typed", 700, 1500)
+    return True
+
+
 async def _form_login(st: dict, username: str, password: str) -> bool:
-    """Type into the visible login form like a human (login_cli Path 2).
+    """Complete the visible login form like a human.
 
     A bare ajax POST carries no JS telemetry, so Instagram challenges it;
     typing into the real form does, and succeeds where ajax alone loops.
-    True when a sessionid cookie now exists.
+    Credentials are typed by _type_credentials (already done once when the
+    window opened) and this only submits. True when a sessionid exists.
     """
     page = st["page"]
-    from .human import click_human, pause as _hp2, type_delay, wait_page as _wp2
+    from .human import click_human, wait_page as _wp2
 
     try:
-        await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
-        await _wp2(page, "wl-form", 3000, 5500)
+        if await page.locator('input[type="password"]').count() == 0:
+            await page.goto("https://www.instagram.com/accounts/login/", wait_until="domcontentloaded")
+            await _wp2(page, "wl-form", 3000, 5500)
         for label in ("Allow all cookies", "Allow essential and optional cookies", "Only allow essential cookies"):
             try:
                 await click_human(page, page.get_by_role("button", name=label).first, "wl-cookie")
@@ -169,21 +280,14 @@ async def _form_login(st: dict, username: str, password: str) -> bool:
                 break
             except Exception:
                 pass
-        try:
-            user_box = page.get_by_label("Mobile number, username or email")
-            pass_box = page.get_by_label("Password")
-            await click_human(page, user_box, "wl-user")
-            await page.keyboard.type(username, delay=type_delay("wl-type-u"))
-            await click_human(page, pass_box, "wl-pass")
-            await page.keyboard.type(password, delay=type_delay("wl-type-p"))
-            await _wp2(page, "wl-typed", 1000, 2200)
-        except Exception:
+        if not await _type_credentials(st, username, password):
             return await _has_session(st)
         try:
             await click_human(page, page.get_by_role("button", name="Log in").first, "wl-go")
             clicked = True
         except Exception:
             clicked = False
+
         if not clicked:
             return await _has_session(st)
         await _wp2(page, "wl-after-go", 6000, 10000)
@@ -206,6 +310,14 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
         st = await _open_fresh(monitor)
         import time as _t
 
+        # Visible first: the admin is watching this window, so the username
+        # and password are typed into Instagram's own form immediately. The
+        # ajax gate below is invisible; without this the window just sat on
+        # the login page looking broken.
+        try:
+            await _type_credentials(st, username, password)
+        except Exception:
+            pass
         enc = f"#PWD_INSTAGRAM_BROWSER:0:{int(_t.time())}:{password}"
         data = await _gate_attempt(st, username, enc, {"queryParams": '{"next":"/"}'})
         if data.get("authenticated") is True:
@@ -279,7 +391,24 @@ async def _begin_coro(monitor: str, username: str, password: str) -> dict:
                 + (f" Page says: {hint}" if hint else ""),
             }
         msg = str(data.get("message") or data)[:160]
+        try:
+            if st.get("page") is not None and st["page"].is_closed():
+                return {
+                    "ok": False,
+                    "message": "The login window was closed. Press Save again and leave"
+                    " the window open until it says Session saved.",
+                }
+        except Exception:
+            pass
         return {"ok": False, "message": f"Instagram refused the login ({msg}). Check username/password."}
+    except Exception as exc:
+        if "TargetClosed" in type(exc).__name__ or "closed" in str(exc).lower():
+            return {
+                "ok": False,
+                "message": "The login window was closed. Press Save again and leave"
+                " the window open until it says Session saved.",
+            }
+        raise
     finally:
         if st is not None:
             await _close_state(st)
@@ -326,7 +455,7 @@ async def _page_options(st: dict) -> list[str]:
 async def _open_challenge(st: dict, url: str) -> list[str]:
     """Land on Instagram's verification page inside the login attempt."""
     page = st["page"]
-    from .human import pause as _hp3, wait_page as _wp3
+    from .human import wait_page as _wp3
 
     try:
         if url:
