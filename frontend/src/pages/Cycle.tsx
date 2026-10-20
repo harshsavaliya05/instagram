@@ -43,6 +43,8 @@ type FpSave = {
   at?: string;
 };
 
+type SessionRow = { name: string; status: string };
+
 type SchedOut = {
   running: boolean;
   paused: boolean;
@@ -52,6 +54,7 @@ type SchedOut = {
   next_run_in_sec: number;
   last_cycle: string;
   last_result: string;
+  following_saves?: FpSave[] | null;
   cycle?: CycleOut;
 };
 
@@ -77,7 +80,7 @@ const GUIDE: { title: string; body: string }[] = [
   },
   {
     title: "Target cards",
-    body: "One card per session. ● LIVE is the session working now; the bar and the count show finished targets; ▶ marks the account being checked.",
+    body: "One card per session. ● LIVE is the session working now; the bar and the count show finished targets; ▶ marks the account being checked. A red “Session expired” chip means those targets were only attempted — nothing was read.",
   },
   {
     title: "Live digits",
@@ -100,6 +103,10 @@ const GUIDE: { title: string; body: string }[] = [
 export function Cycle() {
   const [sched, setSched] = useState<SchedOut | null>(null);
   const [loadError, setLoadError] = useState("");
+  // Session health comes from /sessions. The cycle progress alone cannot tell
+  // an attempted target from a checked one: an expired session fails instantly
+  // and still counts as a finished target.
+  const [sessionStatus, setSessionStatus] = useState<Record<string, string>>({});
   // 1-second tick so phase stopwatches and "x ago" readouts feel alive
   // between the 5s polls. Display-only — never triggers a fetch.
   const [, setTick] = useState(0);
@@ -117,6 +124,12 @@ export function Cycle() {
         if (!live) return;
         setSched(sc);
         setLoadError("");
+        try {
+          const sess = await api<SessionRow[]>("/sessions");
+          if (live) setSessionStatus(Object.fromEntries(sess.map((s) => [s.name, s.status])));
+        } catch {
+          // Session list is a bonus: the cycle view still works without it.
+        }
       } catch (e) {
         if (live) setLoadError(e instanceof ApiError ? e.message : "Could not load cycle status.");
       }
@@ -236,6 +249,16 @@ export function Cycle() {
               const sinceHere = c!.phase_since?.[p.monitor] ?? 0;
               const pct = p.targets.length > 0 ? Math.min(100, Math.round((doneHere / p.targets.length) * 100)) : 0;
               const live = !!curHere;
+              // A dead session still "finishes" its targets instantly: say so
+              // instead of painting a green 25% for work that never happened.
+              const sess = sessionStatus[p.monitor] ?? "";
+              const expired = sess === "Session expired" || sess === "OTP needed";
+              // Narrow once: the following bar is only for the live session/target.
+              const fpHere =
+                live && fp && (fp.monitor === p.monitor || fp.target === curHere) && (fp.expected ?? 0) > 0
+                  ? fp
+                  : null;
+              const fpExpected = fpHere?.expected ?? 0;
               return (
                 <div
                   key={p.monitor}
@@ -248,14 +271,31 @@ export function Cycle() {
                     <p className="text-[13px] font-bold">
                       {p.monitor}
                       {live && <span className="ml-2 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">● LIVE</span>}
+                      {!!sess && sess !== "Live" && (
+                        <span
+                          className={cn(
+                            "ml-2 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide",
+                            expired
+                              ? "border-red-500/60 bg-red-500/10 font-bold text-[#9e0a0a] dark:text-red-400"
+                              : "border-amber-500/60 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                          )}
+                        >
+                          {sess}
+                        </span>
+                      )}
                     </p>
                     <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {doneHere}/{p.targets.length} · {pct}%
+                      {expired
+                        ? `${doneHere}/${p.targets.length} attempted`
+                        : `${doneHere}/${p.targets.length} · ${pct}%`}
                     </p>
                   </div>
                   <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-muted">
                     <div
-                      className={cn("h-full rounded-full transition-all", c?.stalled ? "bg-amber-500" : "bg-emerald-500")}
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        expired ? "bg-red-500" : c?.stalled ? "bg-amber-500" : "bg-emerald-500"
+                      )}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
@@ -298,26 +338,26 @@ export function Cycle() {
                       {detailHere}
                     </p>
                   )}
-                  {live && fp && (fp.monitor === p.monitor || fp.target === curHere) && fp.expected > 0 && (
+                  {fpHere && (
                     <div className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
                       <div className="flex items-center justify-between font-mono text-[11px]">
                         <span className="text-muted-foreground">
-                          {fp.stalled ? "Following · stopped" : "Following fetched"}
+                          {fpHere.stalled ? "Following · stopped" : "Following fetched"}
                         </span>
                         <span className="font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
-                          {fp.fetched}/{fp.expected} · {fp.pct ?? Math.min(100, Math.round(((fp.fetched || 0) / fp.expected) * 100))}%
+                          {fpHere.fetched}/{fpExpected} · {fpHere.pct ?? Math.min(100, Math.round(((fpHere.fetched || 0) / fpExpected) * 100))}%
                         </span>
                       </div>
                       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
                         <div
-                          className={cn("h-full rounded-full transition-all", fp.stalled ? "bg-amber-500" : "bg-emerald-500")}
-                          style={{ width: `${Math.min(100, ((fp.fetched || 0) / fp.expected) * 100)}%` }}
+                          className={cn("h-full rounded-full transition-all", fpHere.stalled ? "bg-amber-500" : "bg-emerald-500")}
+                          style={{ width: `${Math.min(100, ((fpHere.fetched || 0) / fpExpected) * 100)}%` }}
                         />
                       </div>
-                      {fp.stalled && (
+                      {fpHere.stalled && (
                         <p className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
-                          list capped · {fp.expected - (fp.fetched || 0)} not shown by Instagram ·{" "}
-                          {(fp.pct ?? 0) >= 95 ? "saving what we have…" : "too short (needs 95%) · retry next cycle"}
+                          list capped · {fpExpected - (fpHere.fetched || 0)} not shown by Instagram ·{" "}
+                          {(fpHere.pct ?? 0) >= 95 ? "saving what we have…" : "too short (needs 95%) · retry next cycle"}
                         </p>
                       )}
                     </div>
@@ -329,20 +369,33 @@ export function Cycle() {
                       return (
                         <span
                           key={t}
+                          title={
+                            expired && isDone
+                              ? "attempted while the session was expired — nothing was checked"
+                              : undefined
+                          }
                           className={cn(
                             "rounded-full border px-2.5 py-1 font-mono text-[11px]",
                             isCur
                               ? "border-emerald-500 bg-emerald-500/10 font-bold text-emerald-800 dark:text-emerald-300"
-                              : isDone
-                                ? "border-border bg-muted text-muted-foreground line-through"
-                                : "border-border text-muted-foreground"
+                              : expired && isDone
+                                ? "border-red-500/50 bg-red-500/5 text-[#9e0a0a] line-through dark:text-red-400"
+                                : isDone
+                                  ? "border-border bg-muted text-muted-foreground line-through"
+                                  : "border-border text-muted-foreground"
                           )}
                         >
-                          {isCur ? `▶ ${t}` : isDone ? `✓ ${t}` : t}
+                          {isCur ? `▶ ${t}` : isDone ? `${expired ? "!" : "✓"} ${t}` : t}
                         </span>
                       );
                     })}
                   </div>
+                  {expired && (
+                    <p className="mt-2 text-[11px] font-semibold text-[#9e0a0a] dark:text-red-400">
+                      Session expired — these targets could not be checked. Replace the
+                      session to continue; the marks above only mean “attempted”.
+                    </p>
+                  )}
                 </div>
               );
             })}
