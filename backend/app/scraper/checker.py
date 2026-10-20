@@ -705,7 +705,7 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
 
     try:
         page.on("response", _grab)
-        box = await page.evaluate("""() => {
+        box = await page.evaluate("""async () => {
             const root = document.querySelector('header') || document.body;
             const rect = (el) => {
                 try {
@@ -715,34 +715,8 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
             };
             const sized = (r) => r && r.width >= 36 && r.width <= 480
                 && Math.abs(r.width - r.height) < 34;
-            const rings = [];
-            for (const c of root.querySelectorAll('canvas')) {
-                const r = rect(c);
-                if (sized(r)) rings.push({r: r, how: 'canvas'});
-            }
-            for (const e of root.querySelectorAll('div, span, a, button, svg')) {
-                const r = rect(e);
-                if (!sized(r)) continue;
-                const cs = getComputedStyle(e);
-                if (/gradient/i.test(cs.backgroundImage || '')) {
-                    rings.push({r: r, how: 'gradient'});
-                    continue;
-                }
-                if (e.tagName.toLowerCase() === 'svg'
-                    && /gradient/i.test(cs.stroke || '')) {
-                    rings.push({r: r, how: 'svg'});
-                }
-            }
-            for (const a of root.querySelectorAll('a[href*="/stories/"]')) {
-                const r = rect(a);
-                if (sized(r)) rings.push({r: r, how: 'link'});
-            }
-            for (const e of root.querySelectorAll('[aria-label]')) {
-                const lab = (e.getAttribute('aria-label') || '').toLowerCase();
-                if (!/story|stories/.test(lab)) continue;
-                const r = rect(e);
-                if (sized(r)) rings.push({r: r, how: 'aria'});
-            }
+            // the profile photo first: the ring is judged by how close it sits
+            // to it, so a highlight circle elsewhere can never win
             let photo = null;
             for (const im of root.querySelectorAll('img')) {
                 const alt = (im.alt || '').toLowerCase();
@@ -751,8 +725,48 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
                 if (!named && !(r && sized(r))) continue;
                 if (!photo) photo = {el: im, r: r, alt: im.alt || ''};
             }
+            // Bring the photo and its ring fully on screen first: a click at a
+            // half-offscreen point misses and looks like a dead bot.
+            if (photo && photo.el && photo.el.scrollIntoView) {
+                try { photo.el.scrollIntoView({block: 'center', inline: 'center'}); } catch (e) {}
+                await new Promise(r => setTimeout(r, 260));
+                photo.r = rect(photo.el);
+            }
+            const rings = [];
+            const push = (r, how, el) => {
+                if (!sized(r)) return;
+                const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                let dist = 0;
+                if (photo && photo.r) {
+                    const px = photo.r.left + photo.r.width / 2;
+                    const py = photo.r.top + photo.r.height / 2;
+                    dist = Math.hypot(cx - px, cy - py);
+                }
+                rings.push({r: r, how: how, dist: dist, el: el});
+            };
+            for (const c of root.querySelectorAll('canvas')) push(rect(c), 'canvas', c);
+            for (const e of root.querySelectorAll('div, span, a, button, svg')) {
+                const r = rect(e);
+                if (!sized(r)) continue;
+                const cs = getComputedStyle(e);
+                if (/gradient/i.test(cs.backgroundImage || '')) { push(r, 'gradient', e); continue; }
+                if (e.tagName.toLowerCase() === 'svg'
+                    && /gradient/i.test(cs.stroke || '')) push(r, 'svg', e);
+            }
+            for (const a of root.querySelectorAll('a[href*="/stories/"]')) push(rect(a), 'link', a);
+            for (const e of root.querySelectorAll('[aria-label]')) {
+                const lab = (e.getAttribute('aria-label') || '').toLowerCase();
+                if (/story|stories/.test(lab)) push(rect(e), 'aria', e);
+            }
             let best = null;
-            for (const c of rings) if (!best || c.r.width > best.r.width) best = c;
+            for (const c of rings) {
+                const near = photo && photo.r ? c.dist <= 150 : true;
+                if (!near && photo) continue;
+                if (!best || c.r.width > best.r.width) best = c;
+            }
+            if (!best) {
+                for (const c of rings) if (!best || c.r.width > best.r.width) best = c;
+            }
             let target = best ? best.r : null;
             let how = best ? best.how : 'none';
             if (!target && photo) {
@@ -761,43 +775,137 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
                 const r = rect(wrap) || photo.r;
                 if (r && r.width >= 36) { target = r; how = 'photo'; }
             }
+            if (!target) {
+                return {found: false, ring: !!best, ringHow: how, alt: photo ? photo.alt : ''};
+            }
+            // The ring is often drawn on a wrapper that is bigger than the
+            // clickable link, so the click has to land in BOTH: intersect the
+            // ring band with the clickable element that owns it.
+            let wrapRect = null;
+            if (best && best.el) {
+                const w = best.el.closest('button, a, [role="button"]');
+                if (w) wrapRect = rect(w);
+            }
+            if (!wrapRect && photo) {
+                const w = photo.el.closest('button, a, [role="button"]') || photo.el.parentElement;
+                if (w) wrapRect = rect(w);
+            }
+            const base = wrapRect || target;
             return {
-                found: !!target,
+                found: true,
                 ring: !!best,
                 ringHow: how,
-                x: target ? target.left : 0,
-                y: target ? target.top : 0,
-                w: target ? target.width : 0,
-                h: target ? target.height : 0,
+                cx: base.left + base.width / 2,
+                cy: base.top + base.height / 2,
+                rr: target ? Math.min(target.width, target.height) / 2 : 0,
+                wr: wrapRect ? Math.min(wrapRect.width, wrapRect.height) / 2 : 0,
+                w: base.width,
+                h: base.height,
                 alt: photo ? photo.alt : '',
             };
         }""") or {}
         ring = bool(box.get("ring"))
         if not box.get("found") or float(box.get("w") or 0) < 36:
-            _fallback_note(username, "stories: no profile photo or story ring in the header")
-            return [], ring
+            _fallback_note(
+                username,
+                "stories: no profile photo or story ring in the header "
+                f"(found={box.get('found')} ring={box.get('ring')} "
+                f"how={box.get('ringHow')} w={box.get('w')} h={box.get('h')} "
+                f"alt={box.get('alt')!r})",
+            )
+            return [], ring, {}
         if not ring:
             # No ring around the photo = nothing live to open. Same rule the
             # admin reads on screen, so nothing is clicked and nothing alleged.
-            return [], False
-        # Random point inside the photo, random beat before it, cursor gliding
-        # over — the click must never look like the same machine click twice.
-        bx, by = float(box["x"]), float(box["y"])
-        bw, bh = float(box["w"]), float(box["h"])
-        px = bx + bw * random.uniform(0.28, 0.72)
-        py = by + bh * random.uniform(0.28, 0.72)
+            return [], False, {}
+        # A dialog that was already on screen must never count as "the story
+        # opened" — remember what the page looked like before the click.
+        _pre_dialogs = 0
+        _pre_path = ""
         try:
-            await page.mouse.move(
-                px + random.uniform(-60, 60), py + random.uniform(-60, 60),
-                steps=random.randint(6, 20),
+            _pre = await page.evaluate(
+                """() => ({dialogs: document.querySelectorAll('div[role="dialog"]').length,
+                          path: location.pathname})"""
+            ) or {}
+            _pre_dialogs = int(_pre.get("dialogs") or 0)
+            _pre_path = str(_pre.get("path") or "")
+        except Exception:
+            pass
+        # Click the RING itself, never the middle of the photo and never the
+        # same spot twice: a random angle on the circle, a random radius inside
+        # the band, a random beat and a cursor that glides there. Any point on
+        # that ring opens the story, which is exactly how a person does it.
+        import math as _math
+
+        cx = float(box.get("cx") or 0.0)
+        cy = float(box.get("cy") or 0.0)
+        rr = float(box.get("rr") or 0.0)
+        wr = float(box.get("wr") or 0.0)
+        # The click must sit ON the ring, never outside it: the band is the
+        # outermost sliver of the ring element (93-99% of its radius), capped
+        # by the clickable avatar so it can never fall off the button.
+        band = [v for v in (rr, wr) if v > 0]
+        radius = min(band) if band else 0.0
+        vp = page.viewport_size or {"width": 1280, "height": 800}
+        vw, vh = float(vp["width"]), float(vp["height"])
+        _last_ang: list[float] = []
+
+        def _ring_point() -> tuple[float, float]:
+            ang = random.uniform(0.0, 2.0 * _math.pi)
+            if _last_ang:
+                for _ in range(6):
+                    diff = abs((ang - _last_ang[0] + _math.pi) % (2.0 * _math.pi) - _math.pi)
+                    if diff > 0.6:
+                        break
+                    ang = random.uniform(0.0, 2.0 * _math.pi)
+            _last_ang[:] = [ang]
+            rad = radius * random.uniform(0.93, 0.99)
+            px = cx + _math.cos(ang) * rad
+            py = cy + _math.sin(ang) * rad
+            px = min(max(px, 3.0), vw - 3.0)
+            py = min(max(py, 3.0), vh - 3.0)
+            return px, py
+
+        opened = False
+        for attempt in (1, 2):
+            px, py = _ring_point()
+            try:
+                await page.mouse.move(
+                    px + random.uniform(-90, 90), py + random.uniform(-90, 90),
+                    steps=random.randint(6, 20),
+                )
+                await asyncio.sleep(random.uniform(0.5, 2.2))
+                await page.mouse.move(px, py, steps=random.randint(4, 12))
+                await asyncio.sleep(random.uniform(0.3, 1.3))
+                await page.mouse.click(px, py, delay=random.randint(70, 190))
+            except Exception as exc:
+                _fallback_note(username, f"stories: ring click failed: {type(exc).__name__}: {exc}")
+                return [], ring, {}
+            # Did the story actually open? Different random point if not.
+            for _ in range(10):
+                if payloads:
+                    break
+                await asyncio.sleep(0.6)
+            try:
+                st = await page.evaluate(
+                    """() => ({dialogs: document.querySelectorAll('div[role="dialog"]').length,
+                              path: location.pathname})"""
+                ) or {}
+                path_now = str(st.get("path") or "")
+                opened = bool(payloads) or int(st.get("dialogs") or 0) > _pre_dialogs \
+                    or (path_now != _pre_path and path_now.startswith("/stories/"))
+            except Exception:
+                opened = bool(payloads)
+            if opened:
+                break
+            if attempt == 1:
+                await asyncio.sleep(random.uniform(1.5, 3.5))
+        if not opened:
+            _fallback_note(
+                username,
+                f"stories: ring={box.get('ringHow')} but two ring clicks opened nothing",
             )
-            await asyncio.sleep(random.uniform(0.5, 2.2))
-            await page.mouse.move(px, py, steps=random.randint(4, 12))
-            await asyncio.sleep(random.uniform(0.3, 1.3))
-            await page.mouse.click(px, py, delay=random.randint(70, 190))
-        except Exception as exc:
-            _fallback_note(username, f"stories: photo click failed: {type(exc).__name__}: {exc}")
-            return [], ring
+            return [], ring, {}
         # Let the viewer's own request land, then watch it for a beat.
         for _ in range(12):
             if payloads:
@@ -835,17 +943,67 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
                 _absorb(_json.loads(txt))
             except Exception:
                 continue
+        # The dashes at the top of the viewer are the frame count; a person
+        # glances at them and now and then steps forward once or twice at
+        # random, so the session never looks like "open and close".
+        segments = 0
+        try:
+            segments = int(await page.evaluate("""() => {
+                const pb = document.querySelectorAll('[role="progressbar"]');
+                if (pb.length) return pb.length;
+                const bars = Array.from(document.querySelectorAll('div'))
+                    .filter(d => {
+                        const r = d.getBoundingClientRect();
+                        return r.height > 0 && r.height <= 4 && r.width > 6 && r.width < 90;
+                    });
+                return bars.length >= 1 && bars.length <= 40 ? bars.length : 0;
+            }""") or 0)
+        except Exception:
+            segments = 0
+        steps = 0
+        if out and len(out) > 1 and random.random() < 0.7:
+            steps = random.randint(1, min(2, len(out) - 1))
+        for _k in range(steps):
+            await asyncio.sleep(random.uniform(3.0, 8.0))
+            try:
+                nxt = await page.evaluate("""() => {
+                    const b = document.querySelector(
+                        'button[aria-label="Next"], button[aria-label="Next story"], '
+                        + 'button[aria-label="Next Story"]');
+                    if (!b) return null;
+                    const r = b.getBoundingClientRect();
+                    if (r.width < 4) return null;
+                    return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+                }""")
+                if nxt:
+                    await page.mouse.click(
+                        float(nxt["x"]) + random.uniform(-6, 6),
+                        float(nxt["y"]) + random.uniform(-6, 6),
+                        delay=random.randint(60, 150),
+                    )
+                else:
+                    await page.keyboard.press("ArrowRight")
+                if beat is not None:
+                    try:
+                        beat()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
         if ring and not out:
             _fallback_note(
                 username,
                 f"stories: ring={box.get('ringHow') or 'yes'} but the viewer gave no frames "
                 f"({len(payloads)} response(s))",
             )
-        return sorted(out.values(), key=lambda s: s["taken_at"]), ring
+        return sorted(out.values(), key=lambda s: s["taken_at"]), ring, {
+            "segments": int(segments or len(out)),
+            "steps": steps,
+        }
     except Exception as exc:
         # Never silent: a dead viewer must not look like "no story today".
         _fallback_note(username, f"stories page failed: {type(exc).__name__}: {exc}")
-        return [], False
+        return [], False, {}
     finally:
         # Leave the story viewer the way a person would (no swiping, no likes).
         try:
@@ -1475,15 +1633,24 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         # payload. Private accounts are skipped, same rule as the list.
         if not is_private:
             try:
-                await asyncio.sleep(_dlg_pause(pause_state, 4.0, 9.0))
+                # The admin's order: open the page, take 10-15 seconds to read
+                # everything (photo, counts, bio), and only then look at the
+                # story ring — never click on a page that is still painting.
+                await asyncio.sleep(random.uniform(10.0, 15.0))
                 if monitor_name:
                     _set_detail(monitor_name, "checking stories…")
-                _stories_list, _story_ring = await _page_stories(page, username, beat=beat)
+                _stories_list, _story_ring, _story_info = await _page_stories(
+                    page, username, beat=beat
+                )
                 if monitor_name:
                     _set_detail(
                         monitor_name,
                         f"stories {len(_stories_list)}"
-                        + (f" · ring {_story_ring}" if _stories_list or _story_ring else "")
+                        + (f"/{_story_info.get('segments')}"
+                           if _story_info.get("segments") else "")
+                        + (f" · next {_story_info.get('steps')}"
+                           if _story_info.get("steps") else "")
+                        + (" · ring yes" if _story_ring else "")
                         + " · done",
                     )
             except Exception as _st_exc:
