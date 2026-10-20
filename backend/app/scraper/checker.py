@@ -833,6 +833,13 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _stalled = False
                     _dprev = -1
                     _off = 0
+                    # "Reading" pauses must never fall on a rhythm: the next one
+                    # lands on the 4th, 5th or 6th chunk from the last, chosen at
+                    # random, and the same gap is never used twice in a row.
+                    _chunk_no = 0
+                    _next_read = random.randint(4, 6)
+                    _read_gap = 0
+                    _read_last = 0.0
                     while True:
                         if beat is not None:
                             try:
@@ -890,9 +897,20 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         # chunks, exactly like someone reading the list. Real
                         # wheel nudges make Instagram load the next batch.
                         await _dialog_cursor(page, 3)
-                        if random.random() < 0.25:
-                            # now and then a person simply reads for a while
-                            await asyncio.sleep(random.uniform(8.0, 20.0))
+                        _chunk_no += 1
+                        if _chunk_no >= _next_read:
+                            # Now and then a person just stops and reads. The
+                            # cadence is 4, 5 or 6 chunks at random (never the
+                            # same gap twice), and the length is random too and
+                            # never repeats back to back — no rhythm to spot.
+                            _gap = random.choice([g for g in (4, 5, 6) if g != _read_gap])
+                            _read_gap = _gap
+                            _next_read = _chunk_no + _gap
+                            _rd = round(random.uniform(8.0, 20.0), 1)
+                            if abs(_rd - _read_last) < 2.0:
+                                _rd = round(min(20.0, _rd + 3.1), 1)
+                            _read_last = _rd
+                            await asyncio.sleep(_rd)
                         if not isinstance(_res, dict) or not _res.get("ok"):
                             # The dialog went missing for a moment (Instagram
                             # re-renders it). The names already collected live in
