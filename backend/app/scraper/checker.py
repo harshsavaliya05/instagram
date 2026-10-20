@@ -452,11 +452,48 @@ async def _move_cursor(page, moves: int = 2) -> None:
                 x = w * _rand.uniform(0.12, 0.88)
                 y = h * _rand.uniform(0.12, 0.85)
             last = (x, y)
-            await page.mouse.move(x, y)
+            await page.mouse.move(x, y, steps=_rand.randint(4, 16))
             await asyncio.sleep(_rand.uniform(0.25, 1.1))
             if _rand.random() < 0.45:
                 await page.mouse.wheel(0, _rand.randint(-160, 240))
                 await asyncio.sleep(_rand.uniform(0.2, 0.7))
+    except Exception:
+        pass
+
+
+async def _dialog_cursor(page, moves: int = 3) -> None:
+    """Cursor drift over the OPEN following dialog, like someone reading the
+    rows: a random spot inside the modal each time, a short glide, and the
+    odd real wheel nudge (which is what makes Instagram fetch the next batch).
+    Never the same point twice."""
+    import random as _rand
+
+    try:
+        box = await page.evaluate("""() => {
+            const d = document.querySelector('div[role="dialog"]');
+            if (!d) return null;
+            const r = d.getBoundingClientRect();
+            if (!r || r.width < 80 || r.height < 80) return null;
+            return {x: r.left, y: r.top, w: r.width, h: r.height};
+        }""")
+        if not box:
+            await _move_cursor(page, moves)
+            return
+        bx, by = float(box["x"]), float(box["y"])
+        bw, bh = float(box["w"]), float(box["h"])
+        last = None
+        for _ in range(max(1, moves)):
+            x = bx + bw * _rand.uniform(0.18, 0.82)
+            y = by + bh * _rand.uniform(0.22, 0.78)
+            if last is not None and abs(x - last[0]) < 40 and abs(y - last[1]) < 40:
+                x = bx + bw * _rand.uniform(0.18, 0.82)
+                y = by + bh * _rand.uniform(0.22, 0.78)
+            last = (x, y)
+            await page.mouse.move(x, y, steps=_rand.randint(5, 18))
+            await asyncio.sleep(_rand.uniform(0.45, 1.6))
+            if _rand.random() < 0.55:
+                await page.mouse.wheel(0, _rand.randint(90, 420))
+                await asyncio.sleep(_rand.uniform(0.5, 1.7))
     except Exception:
         pass
 
@@ -504,6 +541,43 @@ _DLG_SCROLL_JS = """async (args) => {
                         }
                     };
                     collect();
+                    // A hand never teleports the list: it creeps down over one
+                    // to three seconds. Smooth stepping is also gentler on
+                    // Instagram's lazy-loader, which is what actually fetches
+                    // the names below the fold.
+                    const smoothTo = (target, dur) => new Promise((res) => {
+                        const start = scrollable.scrollTop;
+                        const dist = target - start;
+                        if (Math.abs(dist) < 2) {
+                            try { scrollable.scrollTop = target; } catch (e) {}
+                            return res();
+                        }
+                        const t0 = performance.now();
+                        let done = false;
+                        const finish = () => {
+                            if (done) return;
+                            done = true;
+                            try { scrollable.scrollTop = target; } catch (e) {}
+                            try { scrollable.dispatchEvent(new Event('scroll', { bubbles: true })); } catch (e) {}
+                            res();
+                        };
+                        const step = () => {
+                            if (done) return;
+                            const p = Math.min(1, (performance.now() - t0) / dur);
+                            const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                            try { scrollable.scrollTop = start + dist * e; } catch (err) {}
+                            try { scrollable.dispatchEvent(new Event('scroll', { bubbles: true })); } catch (err) {}
+                            if (p < 1) {
+                                try { requestAnimationFrame(step); } catch (err) { setTimeout(step, 60); }
+                            } else {
+                                finish();
+                            }
+                        };
+                        // Watchdog: a throttled/background tab must never hang
+                        // the whole chunk on an animation that cannot paint.
+                        setTimeout(finish, dur + 700);
+                        step();
+                    });
                     const grow = [];
                     let nogrow = 0;
                     let stalled = false;
@@ -515,15 +589,20 @@ _DLG_SCROLL_JS = """async (args) => {
                         const at_bottom = scrollable.scrollTop >= bottom - 40;
                         if (at_bottom) {
                             // Instagram only loads the next batch when the list
-                            // actually reaches its bottom: pin it, then wait.
-                            scrollable.scrollTop = scrollable.scrollHeight;
+                            // actually reaches its bottom: pin it, slowly, then
+                            // wait like someone waiting for more rows.
+                            await smoothTo(scrollable.scrollHeight, 1200 + 1000 * frac);
                         } else if (up && j % 3 !== 0) {
-                            // human re-read: a short swipe back up
-                            scrollable.scrollTop = Math.max(0, scrollable.scrollTop - 120 - 260 * frac);
+                            // human re-read: a slow swipe back up
+                            await smoothTo(Math.max(0, scrollable.scrollTop - 110 - 240 * frac), 800 + 900 * frac);
                         } else {
-                            // advance a random share of the REMAINING distance
+                            // advance a random share of the REMAINING distance,
+                            // slowly, the way a real wheel would
                             const remaining = bottom - scrollable.scrollTop;
-                            scrollable.scrollTop = scrollable.scrollTop + remaining * (0.55 + 0.45 * frac);
+                            await smoothTo(
+                                scrollable.scrollTop + remaining * (0.45 + 0.40 * frac),
+                                1500 + 1700 * frac,
+                            );
                         }
                         try {
                             scrollable.dispatchEvent(new Event('scroll', { bubbles: true }));
@@ -571,9 +650,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
     import re as _re
 
     async def _slow_pause(state: dict) -> None:
-        # Following-dialog scrolling rhythm: 4-9s random, never the same
+        # Following-dialog scrolling rhythm: 6-10s random, never the same
         # value twice in a row (the dialog is the slow, human-looking part).
-        await asyncio.sleep(_dlg_pause(state, 4.0, 9.0))
+        await asyncio.sleep(_dlg_pause(state, 6.0, 10.0))
 
     page = await ctx.new_page()
     gql_seen: list = []
@@ -739,13 +818,14 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
                     from .human import roll_blocks, roll_bools, roll_fracs, roll_seq
-                    _pauses = roll_seq("dlg-pause", 4.0, 9.0, 600, min_sep=1.0)
+                    _pauses = roll_seq("dlg-pause", 6.0, 11.0, 600, min_sep=1.2)
                     _fracs = roll_fracs("dlg-landing", 600)
                     _blocks = roll_blocks("dlg-block", 600)
                     _ups = roll_bools("dlg-reread", 600)
-                    # Chunked scroll: 5 rounds per evaluate so Python beats
-                    # between chunks — a 3000-follow list never goes dark and
-                    # a capped list is noticed within ~30s.
+                    # Chunked scroll: 3 rounds per evaluate so Python beats
+                    # between chunks — a 3000-follow list never goes dark, the
+                    # live digit moves at least every ~40s, and a capped list
+                    # is noticed quickly.
                     _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
@@ -783,7 +863,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             _res = await asyncio.wait_for(
                                 page.evaluate(_CHUNK, {
                                     "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
-                                    "ups": _ups, "off": _off, "rounds": 5,
+                                    "ups": _ups, "off": _off, "rounds": 3,
                                 }),
                                 timeout=180,
                             )
@@ -806,9 +886,13 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             await asyncio.sleep(4.0 + random.random() * 5.0)
                             continue
                         _cfail = 0
-                        # Cursor keeps drifting between scroll chunks, exactly
-                        # like someone reading the list.
-                        await _move_cursor(page, 2)
+                        # Cursor keeps drifting over the dialog between scroll
+                        # chunks, exactly like someone reading the list. Real
+                        # wheel nudges make Instagram load the next batch.
+                        await _dialog_cursor(page, 3)
+                        if random.random() < 0.25:
+                            # now and then a person simply reads for a while
+                            await asyncio.sleep(random.uniform(8.0, 20.0))
                         if not isinstance(_res, dict) or not _res.get("ok"):
                             # The dialog went missing for a moment (Instagram
                             # re-renders it). The names already collected live in
@@ -825,7 +909,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             await asyncio.sleep(3.0 + random.random() * 3.0)
                             continue
                         _collected = {str(x) for x in (_res.get("seen") or []) if x}
-                        _off += 5
+                        _off += 3
                         if expected_following > 0 and len(_collected) >= expected_following:
                             break
                         # Instagram caps some lists (a few dead accounts are
