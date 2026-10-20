@@ -215,7 +215,7 @@ export function Activity() {
     () => [
       { field: "account", headerName: "Account", sortable: true, filter: true, minWidth: 190 },
       { field: "type", headerName: "Type", sortable: true, filter: true, cellRenderer: TypeBadge, minWidth: 140 },
-      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 1, minWidth: 260, tooltipField: "detail" },
+      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 1, minWidth: 260 },
       { field: "date", headerName: "Date", sortable: true, filter: true, width: 125 },
       { field: "detected", headerName: "Detected", sortable: true, width: 115 },
       {

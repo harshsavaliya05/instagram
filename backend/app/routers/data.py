@@ -75,14 +75,25 @@ def activity(
     # Date-wise by UPLOAD time: a post uploaded 9 Oct outranks one uploaded
     # 12 Oct even if spotted later. Events without upload time (follows,
     # photo changes) sort by when they were detected.
+    #
+    # Media whose upload time Instagram never exposed ("spotted" rows) is NOT
+    # the newest thing we know: it goes to the bottom of its own day, so a
+    # gap-filled old post can never push the real latest post down the table.
+    _MEDIA = ("New post", "New reel", "New story")
+
     def _sort_key(r):
+        det = 0
+        try:
+            det = int(r.detected_at.timestamp())
+        except Exception:
+            det = 0
+        day = r.detected_at.date() if r.detected_at else None
         ts = r.taken_at or 0
         if ts > 0:
-            return (ts, 0, r.id)
-        try:
-            return (int(r.detected_at.timestamp()), 1, r.id)
-        except Exception:
-            return (0, 1, r.id)
+            return (day, 1, ts, r.id)
+        if r.type in _MEDIA:
+            return (day, 0, det, r.id)
+        return (day, 1, det, r.id)
 
     rows.sort(key=_sort_key, reverse=True)
     return [

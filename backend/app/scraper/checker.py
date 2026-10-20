@@ -628,7 +628,19 @@ _DLG_SCROLL_JS = """async (args) => {
                     });
                     const grow = [];
                     let nogrow = 0;
+                    let spins = 0;
                     let stalled = false;
+                    // Instagram shows its own spinner while the next batch is
+                    // on the way. A quiet round with the spinner up is NOT the
+                    // end of the list — waiting there is what a person does.
+                    const loading = () => {
+                        try {
+                            if (dialog.querySelector('[role="progressbar"]')) return true;
+                            if (dialog.querySelector('svg[aria-label*="Loading" i]')) return true;
+                            if (dialog.querySelector('[aria-label*="Loading" i]')) return true;
+                            return false;
+                        } catch (e) { return false; }
+                    };
                     for (let j = 0; j < rounds; j++) {
                         const frac = fracs[(off + j) % fracs.length] || 1;
                         const up = ups[(off + j) % ups.length];
@@ -668,6 +680,10 @@ _DLG_SCROLL_JS = """async (args) => {
                         // three quiet rounds mean we are done — stop waiting.
                         if (have.size > size0) {
                             nogrow = 0;
+                        } else if (loading() && spins < 4) {
+                            // Its own spinner is up: wait, do not call it dead.
+                            spins++;
+                            await new Promise(r => setTimeout(r, 2500));
                         } else {
                             nogrow++;
                             if (nogrow >= 3) { stalled = true; break; }
@@ -675,6 +691,57 @@ _DLG_SCROLL_JS = """async (args) => {
                     }
                     window.__dlg.seen = Array.from(have);
                     return {ok: true, seen: window.__dlg.seen, grow: grow, stalled: stalled};
+                }"""
+
+
+_DLG_WAKE_JS = """async () => {
+                    const dialog = document.querySelector('div[role="dialog"]');
+                    if (!dialog) return {ok: false};
+                    let sc = null;
+                    for (const d of Array.from(dialog.querySelectorAll('*'))) {
+                        const st = window.getComputedStyle(d);
+                        if ((st.overflowY === 'auto' || st.overflowY === 'scroll')
+                            && d.scrollHeight > d.clientHeight + 20) {
+                            sc = d; break;
+                        }
+                    }
+                    if (!sc) return {ok: false};
+                    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+                    const glide = (target, dur) => new Promise((res) => {
+                        const start = sc.scrollTop;
+                        const dist = target - start;
+                        const t0 = performance.now();
+                        let done = false;
+                        const fin = () => {
+                            if (done) return;
+                            done = true;
+                            try { sc.scrollTop = target; } catch (e) {}
+                            try { sc.dispatchEvent(new Event('scroll', { bubbles: true })); } catch (e) {}
+                            res();
+                        };
+                        setTimeout(fin, dur + 600);
+                        const step = () => {
+                            if (done) return;
+                            const p = Math.min(1, (performance.now() - t0) / dur);
+                            const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                            try { sc.scrollTop = start + dist * e; } catch (err) {}
+                            try { sc.dispatchEvent(new Event('scroll', { bubbles: true })); } catch (err) {}
+                            if (p < 1) requestAnimationFrame(step); else fin();
+                        };
+                        step();
+                    });
+                    const vh = sc.clientHeight || 600;
+                    // A person scrolls back up to re-read a name, sits there, then
+                    // comes down again. That pause is what lets a throttled
+                    // pagination send the next batch after going quiet.
+                    await glide(Math.max(0, sc.scrollTop - vh * 2), 1200);
+                    await sleep(3500 + Math.random() * 3500);
+                    await glide(sc.scrollTop + vh * 3, 1800);
+                    await sleep(6000 + Math.random() * 6000);
+                    await glide(sc.scrollHeight, 2600);
+                    await sleep(1500 + Math.random() * 2000);
+                    return {ok: true, top: Math.round(sc.scrollTop),
+                            height: Math.round(sc.scrollHeight)};
                 }"""
 
 
@@ -1509,6 +1576,25 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             if _dstall >= 3:
                                 _stalled = True
                                 break
+                            # Wake it like a person: scroll back up, read for a
+                            # while, then come down again. A throttled
+                            # pagination often sends the next batch after that
+                            # pause, so this retry is not just another scroll.
+                            _set_detail(
+                                monitor_name,
+                                f"list paused at {len(_collected)} · reading back up to wake it…",
+                            )
+                            try:
+                                _wake = await asyncio.wait_for(
+                                    page.evaluate(_DLG_WAKE_JS), timeout=45
+                                )
+                            except Exception:
+                                _wake = None
+                            if isinstance(_wake, dict) and not _wake.get("ok"):
+                                _fallback_note(
+                                    username,
+                                    f"following wake: dialog gone at {len(_collected)}",
+                                )
                         else:
                             _dstall = 0
                         _dprev = len(_collected)
@@ -2548,6 +2634,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 0,
                                 f"Following list too short ({len(fresh_following)}/{total_fing or '?'}"
                                 + (f" · {_pct}%" if total_fing else "")
+                                + (" · Instagram stopped sending names "
+                                   "after 3 human retries" if fb.get("scroll_stalled") else "")
                                 + "), not stored · retry next cycle"
                             )
                             # A durable line per cycle: the live digits reset
@@ -2559,7 +2647,9 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     f"{tuname} · following list too short "
                                     f"({len(fresh_following)}/{total_fing or '?'}"
                                     + (f" · {_pct}%" if total_fing else "")
-                                    + ") · not stored, retry next cycle"
+                                    + (" · Instagram stopped sending names "
+                                       "after 3 human retries" if fb.get("scroll_stalled") else "")
+                                    + " · not stored, retry next cycle"
                                 )[:500],
                             ))
                         else:
