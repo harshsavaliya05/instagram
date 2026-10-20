@@ -917,35 +917,91 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
                 beat()
             except Exception:
                 pass
-        for resp in payloads:
+
+        _parsed: set[int] = set()
+
+        async def _parse_all() -> None:
+            """Absorb every response so far + the JSON blobs in the shell."""
+            for _k, _resp in enumerate(payloads):
+                if _k in _parsed:
+                    continue
+                _parsed.add(_k)
+                try:
+                    _txt = await _resp.text()
+                except Exception:
+                    continue
+                if "taken_at" not in _txt:
+                    continue
+                try:
+                    _absorb(_json.loads(_txt))
+                except Exception:
+                    continue
             try:
-                txt = await resp.text()
+                _blobs = await page.evaluate("""() => Array.from(
+                    document.querySelectorAll('script[type="application/json"]'))
+                    .map(s => (s.textContent || '').slice(0, 400000))""")
             except Exception:
-                continue
-            if "taken_at" not in txt:
-                continue
+                _blobs = []
+            for _txt in _blobs or []:
+                if "taken_at" not in (_txt or ""):
+                    continue
+                try:
+                    _absorb(_json.loads(_txt))
+                except Exception:
+                    continue
+
+        _next_ang: list[float] = []
+
+        async def _click_next() -> bool:
+            """Step forward. The arrow is a small round button, so the click
+            lands on a random spot inside that circle — never its centre and
+            never the same spot twice."""
             try:
-                _absorb(_json.loads(txt))
+                _nb = await page.evaluate("""() => {
+                    const b = document.querySelector(
+                        'button[aria-label="Next"], button[aria-label="Next story"], '
+                        + 'button[aria-label="Next Story"]');
+                    if (!b) return null;
+                    const r = b.getBoundingClientRect();
+                    if (r.width < 4) return null;
+                    return {x: r.left, y: r.top, w: r.width, h: r.height};
+                }""")
             except Exception:
-                continue
-        # The shell usually carries part of the reel and the XHR the rest (or
-        # the other way round): read both, dedupe by pk.
-        try:
-            blobs = await page.evaluate("""() => Array.from(
-                document.querySelectorAll('script[type="application/json"]'))
-                .map(s => (s.textContent || '').slice(0, 400000))""")
-        except Exception:
-            blobs = []
-        for txt in blobs or []:
-            if "taken_at" not in (txt or ""):
-                continue
+                _nb = None
+            if not _nb:
+                try:
+                    await page.keyboard.press("ArrowRight")
+                    return True
+                except Exception:
+                    return False
+            _cx = float(_nb["x"]) + float(_nb["w"]) / 2.0
+            _cy = float(_nb["y"]) + float(_nb["h"]) / 2.0
+            _rad = min(float(_nb["w"]), float(_nb["h"])) / 2.0
+            _a = random.uniform(0.0, 2.0 * _math.pi)
+            if _next_ang:
+                for _ in range(6):
+                    if abs((_a - _next_ang[0] + _math.pi) % (2.0 * _math.pi) - _math.pi) > 0.6:
+                        break
+                    _a = random.uniform(0.0, 2.0 * _math.pi)
+            _next_ang[:] = [_a]
+            _d = _rad * random.uniform(0.45, 0.90)
+            _px = _cx + _math.cos(_a) * _d
+            _py = _cy + _math.sin(_a) * _d
             try:
-                _absorb(_json.loads(txt))
+                await page.mouse.move(
+                    _px + random.uniform(-50, 50), _py + random.uniform(-50, 50),
+                    steps=random.randint(4, 12),
+                )
+                await asyncio.sleep(random.uniform(0.25, 0.9))
+                await page.mouse.move(_px, _py, steps=random.randint(3, 8))
+                await asyncio.sleep(random.uniform(0.15, 0.6))
+                await page.mouse.click(_px, _py, delay=random.randint(60, 160))
             except Exception:
-                continue
-        # The dashes at the top of the viewer are the frame count; a person
-        # glances at them and now and then steps forward once or twice at
-        # random, so the session never looks like "open and close".
+                return False
+            return True
+
+        await _parse_all()
+        # The dashes at the top say how many frames the reel has.
         segments = 0
         try:
             segments = int(await page.evaluate("""() => {
@@ -960,36 +1016,35 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
             }""") or 0)
         except Exception:
             segments = 0
+        # Watch a random while, step at a random moment: a person flips through
+        # a few frames (2-9s each) instead of closing instantly.
         steps = 0
-        if out and len(out) > 1 and random.random() < 0.7:
-            steps = random.randint(1, min(2, len(out) - 1))
+        if out and len(out) > 1 and random.random() < 0.75:
+            steps = random.randint(1, min(3, len(out) - 1))
         for _k in range(steps):
-            await asyncio.sleep(random.uniform(3.0, 8.0))
-            try:
-                nxt = await page.evaluate("""() => {
-                    const b = document.querySelector(
-                        'button[aria-label="Next"], button[aria-label="Next story"], '
-                        + 'button[aria-label="Next Story"]');
-                    if (!b) return null;
-                    const r = b.getBoundingClientRect();
-                    if (r.width < 4) return null;
-                    return {x: r.left + r.width / 2, y: r.top + r.height / 2};
-                }""")
-                if nxt:
-                    await page.mouse.click(
-                        float(nxt["x"]) + random.uniform(-6, 6),
-                        float(nxt["y"]) + random.uniform(-6, 6),
-                        delay=random.randint(60, 150),
-                    )
-                else:
-                    await page.keyboard.press("ArrowRight")
-                if beat is not None:
-                    try:
-                        beat()
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+            await asyncio.sleep(random.uniform(2.0, 9.0))
+            await _click_next()
+            if beat is not None:
+                try:
+                    beat()
+                except Exception:
+                    pass
+        # Nothing may be missed: if the dashes promise more frames than the
+        # payload handed over, keep stepping and re-reading until they match.
+        _topup = 0
+        while segments > len(out) and _topup < 3:
+            _topup += 1
+            await asyncio.sleep(random.uniform(1.5, 4.0))
+            await _click_next()
+            await asyncio.sleep(random.uniform(1.5, 3.5))
+            await _parse_all()
+        await _parse_all()
+        if segments and segments > len(out):
+            _fallback_note(
+                username,
+                f"stories: only {len(out)}/{segments} frames parsed after stepping",
+            )
+        steps += _topup
         if ring and not out:
             _fallback_note(
                 username,
