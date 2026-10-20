@@ -639,6 +639,24 @@ _DLG_SCROLL_JS = """async (args) => {
                             if (dialog.querySelector('[role="progressbar"]')) return true;
                             if (dialog.querySelector('svg[aria-label*="Loading" i]')) return true;
                             if (dialog.querySelector('[aria-label*="Loading" i]')) return true;
+                            if (dialog.querySelector('[class*="spinner" i]')) return true;
+                            // Instagram's little round spinner is an animated
+                            // svg (animate / animateTransform) or an element
+                            // with a CSS spin. Both mean "a batch is coming",
+                            // so the list is loading, not finished.
+                            for (const svg of Array.from(dialog.querySelectorAll('svg'))) {
+                                try {
+                                    if (svg.querySelector('animate, animateTransform')) return true;
+                                    const an = window.getComputedStyle(svg).animationName || '';
+                                    if (an && an !== 'none') return true;
+                                } catch (e) {}
+                            }
+                            for (const el of Array.from(dialog.querySelectorAll('[role="img"], [class*="spinner" i]'))) {
+                                try {
+                                    const an = window.getComputedStyle(el).animationName || '';
+                                    if (an && an !== 'none') return true;
+                                } catch (e) {}
+                            }
                             return false;
                         } catch (e) { return false; }
                     };
@@ -716,11 +734,62 @@ _DLG_SCROLL_JS = """async (args) => {
                             nogrow = 0;
                         } else {
                             nogrow++;
-                            if (nogrow >= 3) { stalled = true; break; }
+                            if (nogrow >= 3) {
+                                // The admin's rule: three quiet rounds are a
+                                // retry, not a verdict. Before calling the list
+                                // finished, sit at the bottom like a person and
+                                // watch: if Instagram's loader is up, let it
+                                // load; if names land, keep harvesting. Only
+                                // "no loader AND no new names" ends it.
+                                let grew = false;
+                                let sawLoader = false;
+                                const settleLong = performance.now() + 45000;
+                                const settleShort = performance.now() + 9000;
+                                while (performance.now() < (sawLoader ? settleLong : settleShort)) {
+                                    const up = loading();
+                                    if (up) {
+                                        sawLoader = true;
+                                        await waitLoaded(30000);
+                                    }
+                                    await sleepMs(700 + Math.random() * 900);
+                                    collect();
+                                    if (have.size > size0) { grew = true; break; }
+                                }
+                                if (grew) { nogrow = 0; continue; }
+                                stalled = true;
+                                break;
+                            }
                         }
                     }
                     window.__dlg.seen = Array.from(have);
                     return {ok: true, seen: window.__dlg.seen, grow: grow, stalled: stalled};
+                }"""
+
+
+# One explicit look at the dialog between scroll chunks: is Instagram's
+# loader on screen right now? Python asks this before it ever treats the list
+# as finished, so a spinner is never mistaken for "end of list".
+_DLG_LOADING_JS = """() => {
+                    const dialog = document.querySelector('div[role="dialog"]');
+                    if (!dialog) return {ok: false, loading: false, names: 0};
+                    const loading = () => {
+                        try {
+                            if (dialog.querySelector('[role="progressbar"]')) return true;
+                            if (dialog.querySelector('[aria-label*="Loading" i]')) return true;
+                            if (dialog.querySelector('[class*="spinner" i]')) return true;
+                            for (const svg of Array.from(dialog.querySelectorAll('svg'))) {
+                                try {
+                                    if (svg.querySelector('animate, animateTransform')) return true;
+                                    const an = window.getComputedStyle(svg).animationName || '';
+                                    if (an && an !== 'none') return true;
+                                } catch (e) {}
+                            }
+                            return false;
+                        } catch (e) { return false; }
+                    };
+                    const seen = (window.__dlg && window.__dlg.seen) || [];
+                    return {ok: true, loading: loading(), names: seen.length,
+                            seen: seen};
                 }"""
 
 
@@ -1488,6 +1557,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
+                    _loader_grace = 0
                     _cfail = 0
                     _stalled = False
                     _dprev = -1
@@ -1604,6 +1674,34 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 f"end of list at {len(_collected)} · human retry {_dstall}/3 · checking for more names…",
                             )
                             if _dstall >= 3:
+                                # The admin's rule: never call the list
+                                # finished while Instagram's loader is on
+                                # screen. One explicit look at the dialog
+                                # before the 95% judgement.
+                                _probe = None
+                                try:
+                                    _probe = await asyncio.wait_for(
+                                        page.evaluate(_DLG_LOADING_JS), timeout=20
+                                    )
+                                except Exception:
+                                    _probe = None
+                                if (
+                                    isinstance(_probe, dict)
+                                    and _probe.get("loading")
+                                    and _loader_grace < 5
+                                ):
+                                    _loader_grace += 1
+                                    _set_detail(
+                                        monitor_name,
+                                        f"Instagram loader is up at {len(_collected)}"
+                                        + (f"/{expected_following}" if expected_following else "")
+                                        + " · letting it load…",
+                                    )
+                                    await asyncio.sleep(5.0 + random.random() * 4.0)
+                                    # Keep the digit alive but do not end the
+                                    # run: next chunk waits the loader out.
+                                    _dstall = 2
+                                    continue
                                 _stalled = True
                                 break
                             # Wake it like a person: scroll back up, read for a
@@ -1627,6 +1725,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 )
                         else:
                             _dstall = 0
+                            _loader_grace = 0
                         _dprev = len(_collected)
                         if _off >= 600:
                             break
@@ -2665,7 +2764,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 f"Following list too short ({len(fresh_following)}/{total_fing or '?'}"
                                 + (f" · {_pct}%" if total_fing else "")
                                 + (" · Instagram stopped sending names "
-                                   "after 3 human retries" if fb.get("scroll_stalled") else "")
+                                   "after 3 retries · no loader, no new names" if fb.get("scroll_stalled") else "")
                                 + "), not stored · retry next cycle"
                             )
                             # A durable line per cycle: the live digits reset
@@ -2678,7 +2777,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     f"({len(fresh_following)}/{total_fing or '?'}"
                                     + (f" · {_pct}%" if total_fing else "")
                                     + (" · Instagram stopped sending names "
-                                       "after 3 human retries" if fb.get("scroll_stalled") else "")
+                                       "after 3 retries · no loader, no new names" if fb.get("scroll_stalled") else "")
                                     + " · not stored, retry next cycle"
                                 )[:500],
                             ))
