@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from .browser import session_file
 from .detect import (
@@ -56,6 +56,7 @@ FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 _backoff_until: dict[str, float] = {}
 _fail_count: dict[str, int] = {}
 _feed_skip: dict[int, int] = {}
+_last_rescue: float = 0.0  # last CDN-thumbnail rescue pass (throttled)
 # Following count from IG is approximate: if full fetches repeatedly show
 # no real diff, cool down list-fetching for a while (counts still watched).
 _follow_cooldown_until: dict[int, float] = {}
@@ -219,6 +220,53 @@ def _referenced_media(db) -> set[str]:
         except Exception:
             continue
     return names
+
+
+async def _rescue_remote_thumbnails(db, request, limit: int = 4) -> None:
+    """Move Activity thumbnails that only have a CDN link onto local disk.
+
+    Instagram CDN links start returning 403 after a while, so a preview left as
+    an http(s) URL is a time bomb. Detections are permanent history, so heal
+    them while the link still works: a few per pass, at most every 20 minutes,
+    and only recent rows (an old dead link is not worth re-trying forever).
+    """
+    global _last_rescue
+    now = time.monotonic()
+    if now - _last_rescue < 1200:
+        return
+    _last_rescue = now
+    try:
+        from ..models import Detection
+        from .media_store import save_image
+    except Exception:
+        return
+    try:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=3)
+        rows = (
+            db.query(Detection)
+            .filter(Detection.media_url.like("http%"),
+                    Detection.detected_at >= cutoff)
+            .order_by(Detection.id.desc())
+            .limit(limit)
+            .all()
+        )
+    except Exception:
+        return
+    changed = 0
+    for row in rows:
+        try:
+            name = await save_image(request, row.media_url, f"det_{row.id}")
+        except Exception:
+            continue
+        if not name:
+            continue
+        row.media_url = f"/media/{name}"
+        changed += 1
+    if changed:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
 
 
 def _delete_pruned_files(names, db) -> None:
@@ -2105,6 +2153,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
             _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
             db.commit()
             _delete_pruned_files(_dropped, db)  # disk goes only after the commit
+            await _rescue_remote_thumbnails(db, ctx.request)
             _fail_count.pop(monitor_name, None)
             _backoff_until.pop(monitor_name, None)
             await release(monitor_name)
@@ -2674,6 +2723,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
                     db.commit()
                     _delete_pruned_files(_dropped, db)  # disk goes only after the commit
+                    await _rescue_remote_thumbnails(db, ctx.request)
                     if _save_rec is not None:
                         _publish_save(monitor_name, tuname, _save_rec[0], _save_rec[1])
                 except Exception:

@@ -463,14 +463,40 @@ export function Activity() {
                 </div>
               ) : selected.type === "New story" ? (
                 <div className="mx-auto aspect-[9/16] w-full max-w-[240px] rounded-[28px] bg-gradient-to-b from-[#e60023] via-[#ff8a3d] to-[#ff3d81] p-1">
-                  <div className="flex h-full w-full flex-col items-center justify-center rounded-[24px] bg-muted text-center text-muted-foreground">
-                    <Eye size={26} />
-                    <p className="mt-2 px-6 text-[13px] font-semibold text-foreground">
-                      Story preview
-                    </p>
-                    <p className="mt-1 px-6 text-[12px]">
-                      Full frames appear here once the scraper saves real media.
-                    </p>
+                  <div className="relative h-full w-full overflow-hidden rounded-[24px] bg-muted">
+                    {selected.mediaUrl ? (
+                      <>
+                        <MediaImg
+                          src={mediaSrc(selected.mediaUrl)}
+                          alt="Story frame"
+                          className="h-full w-full object-cover"
+                          fallback={
+                            <div className="flex h-full w-full flex-col items-center justify-center text-center text-muted-foreground">
+                              <Eye size={26} />
+                              <p className="mt-2 px-6 text-[13px] font-semibold text-foreground">
+                                Story preview
+                              </p>
+                              <p className="mt-1 px-6 text-[12px]">
+                                Frame could not be loaded.
+                              </p>
+                            </div>
+                          }
+                        />
+                        <span className="absolute bottom-3 left-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">
+                          Story
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center text-center text-muted-foreground">
+                        <Eye size={26} />
+                        <p className="mt-2 px-6 text-[13px] font-semibold text-foreground">
+                          Story preview
+                        </p>
+                        <p className="mt-1 px-6 text-[12px]">
+                          Frame media was not saved for this story.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : selected.type === "New reel" ? (
