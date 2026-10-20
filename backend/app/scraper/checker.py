@@ -630,9 +630,10 @@ _DLG_SCROLL_JS = """async (args) => {
                     let nogrow = 0;
                     let spins = 0;
                     let stalled = false;
-                    // Instagram shows its own spinner while the next batch is
-                    // on the way. A quiet round with the spinner up is NOT the
-                    // end of the list — waiting there is what a person does.
+                    const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+                    // Instagram spins a loader at the bottom while the next
+                    // batch is on the way. A person stops scrolling, waits for
+                    // the loader to finish, and only then scrolls again.
                     const loading = () => {
                         try {
                             if (dialog.querySelector('[role="progressbar"]')) return true;
@@ -641,10 +642,24 @@ _DLG_SCROLL_JS = """async (args) => {
                             return false;
                         } catch (e) { return false; }
                     };
+                    const waitLoaded = async (maxMs) => {
+                        const t0 = performance.now();
+                        while (performance.now() - t0 < maxMs) {
+                            if (!loading()) return true;
+                            await sleepMs(350 + Math.random() * 400);
+                        }
+                        return false;
+                    };
                     for (let j = 0; j < rounds; j++) {
                         const frac = fracs[(off + j) % fracs.length] || 1;
                         const up = ups[(off + j) % ups.length];
                         const size0 = have.size;
+                        // Loader up before we touch anything: let it finish.
+                        const waitedStart = loading();
+                        if (waitedStart) {
+                            await waitLoaded(30000);
+                            await sleepMs(700 + Math.random() * 1200);
+                        }
                         const bottom = Math.max(0, scrollable.scrollHeight - scrollable.clientHeight);
                         const at_bottom = scrollable.scrollTop >= bottom - 40;
                         if (at_bottom) {
@@ -669,21 +684,36 @@ _DLG_SCROLL_JS = """async (args) => {
                         } catch (e) {}
                         const rows = dialog.querySelectorAll('a[href*="instagram.com/"]');
                         if (rows.length > 0) {
+                            // Only reveal the last row when it is BELOW the
+                            // viewport. scrollIntoView on a row that sits above
+                            // the viewport yanks the list back to the top and
+                            // the next batch never loads (that was a real
+                            // stall), so this never scrolls backwards.
+                            const last = rows[rows.length - 1];
                             try {
-                                rows[rows.length - 1].scrollIntoView({ block: blocks[(off + j) % blocks.length] || 'end' });
+                                const lr = last.getBoundingClientRect();
+                                const sr = scrollable.getBoundingClientRect();
+                                if (lr.top > sr.bottom - 8) {
+                                    last.scrollIntoView({ block: 'nearest' });
+                                }
                             } catch (e) {}
                         }
                         await new Promise(r => setTimeout(r, (pauses[(off + j) % pauses.length] || 5) * 1000));
+                        // A loader that appeared after the scroll also has to
+                        // finish before the round can be judged.
+                        const waitedEnd = loading();
+                        if (waitedEnd) await waitLoaded(30000);
                         collect();
                         grow.push([Math.round(scrollable.scrollTop), scrollable.scrollHeight, have.size]);
                         // Instagram caps the visible list for some accounts:
                         // three quiet rounds mean we are done — stop waiting.
                         if (have.size > size0) {
                             nogrow = 0;
-                        } else if (loading() && spins < 4) {
-                            // Its own spinner is up: wait, do not call it dead.
+                        } else if ((waitedStart || waitedEnd) && spins < 6) {
+                            // The round was spent waiting on its loader, so it
+                            // is not evidence that the list has ended.
                             spins++;
-                            await new Promise(r => setTimeout(r, 2500));
+                            nogrow = 0;
                         } else {
                             nogrow++;
                             if (nogrow >= 3) { stalled = true; break; }
@@ -1501,7 +1531,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                     "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
                                     "ups": _ups, "off": _off, "rounds": 3,
                                 }),
-                                timeout=180,
+                                timeout=300,
                             )
                         except Exception as _chunk_exc:
                             # Instagram sometimes freezes the dialog for minutes.
