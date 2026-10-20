@@ -1068,6 +1068,77 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
             pass
 
 
+async def _store_story_frames(db, target, username: str, frames: list[dict],
+                              request, watch_ts: int) -> int:
+    """Store the page's story frames and return how many are NEW to the user.
+
+    People post stories in gaps of minutes or hours, so a check almost always
+    walks a reel that still holds frames seen minutes ago. A frame that is
+    already in the DB never re-fires (strict media_pk dedupe) — the second
+    look only reports what was not there before.
+
+    Frames older than the watch start were never "new" to this user: they are
+    stored silently, like the grid rule. Frames past the 26h window are not
+    reported as live at all, and expired rows are pruned so a reused pk can
+    never collide with a dead one.
+    """
+    import time as _t
+
+    from ..models import Detection, MediaItem
+
+    now_ts = int(_t.time())
+    live_cut = now_ts - 26 * 3600
+    known = {
+        m.media_pk
+        for m in db.query(MediaItem).filter_by(target_id=target.id, kind="story").all()
+    }
+    story_link = f"{BASE}/stories/{username.lower()}/"
+    added = 0
+    for frame in frames:
+        pk = str(frame.get("pk") or "")
+        ts = int(frame.get("taken_at") or 0)
+        img = str(frame.get("img") or "")
+        if not pk.isdigit() or pk in known:
+            continue
+        if ts < live_cut:
+            continue  # expired frame: not a live story
+        known.add(pk)
+        saved = ""
+        if ts >= watch_ts and img:
+            try:
+                from .media_store import save_image as _sv
+
+                fn = await _sv(request, img, f"story_{pk}")
+                if fn:
+                    saved = f"/media/{fn}"
+            except Exception:
+                saved = ""
+        db.add(MediaItem(
+            target_id=target.id, media_pk=pk, kind="story",
+            shortcode="", permalink=story_link,
+            caption="", image_url=img[:500], taken_at=ts,
+        ))
+        if ts < watch_ts:
+            continue
+        db.add(Detection(
+            account=username,
+            type="New story",
+            detail="New story frame · expires in ~24 h",
+            caption="Story frame, expiring soon.",
+            link=story_link,
+            media_url=(saved or img)[:1000],
+            taken_at=ts,
+        ))
+        added += 1
+    # Stories die after ~24h: keep only the live window.
+    db.query(MediaItem).filter(
+        MediaItem.target_id == target.id,
+        MediaItem.kind == "story",
+        MediaItem.taken_at < live_cut,
+    ).delete(synchronize_session=False)
+    return added
+
+
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
                      anchor_codes: list | None = None, beat=None,
@@ -2140,11 +2211,11 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
 
                     # 2. Stories. The page path reads every active frame from
                     # the viewer's own payload (the API is throttled). A frame
-                    # already stored never re-fires, and a frame older than the
-                    # watch start was never "new" to the user — silent track,
-                    # exactly like the grid rule.
+                    # already stored never re-fires, a frame older than the
+                    # watch start was never "new" to the user, and a frame past
+                    # the 24h window is not a live story — see
+                    # `_store_story_frames` for the rules.
                     try:
-                        import time as _t3
                         from datetime import datetime as _dt3
                         from datetime import timezone as _tz3
 
@@ -2155,59 +2226,14 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             # looking like "no story today".
                             events_list.append("Story ring seen but no frames returned")
                         if isinstance(_st, list):
-                            _now_ts = int(_t3.time())
-                            _live_cut = _now_ts - 26 * 3600
                             _watch_ts = int(
                                 (target.created_at or _dt3.now(_tz3.utc)).timestamp()
                             )
-                            _known_story = {
-                                m.media_pk
-                                for m in db.query(MediaItem)
-                                .filter_by(target_id=target.id, kind="story").all()
-                            }
-                            _story_link = f"{BASE}/stories/{tuname.lower()}/"
-                            for _s in _st:
-                                _pk = str(_s.get("pk") or "")
-                                _ts = int(_s.get("taken_at") or 0)
-                                _img = str(_s.get("img") or "")
-                                if not _pk.isdigit() or _pk in _known_story:
-                                    continue
-                                if _ts < _live_cut:
-                                    continue  # expired frame: not a live story
-                                _known_story.add(_pk)
-                                _saved = ""
-                                if _ts >= _watch_ts and _img:
-                                    try:
-                                        from .media_store import save_image as _svst
-
-                                        _fn = await _svst(ctx.request, _img, f"story_{_pk}")
-                                        if _fn:
-                                            _saved = f"/media/{_fn}"
-                                    except Exception:
-                                        _saved = ""
-                                db.add(MediaItem(
-                                    target_id=target.id, media_pk=_pk, kind="story",
-                                    shortcode="", permalink=_story_link,
-                                    caption="", image_url=_img[:500], taken_at=_ts,
-                                ))
-                                if _ts < _watch_ts:
-                                    continue
-                                db.add(Detection(
-                                    account=tuname,
-                                    type="New story",
-                                    detail="New story frame · expires in ~24 h",
-                                    caption="Story frame, expiring soon.",
-                                    link=_story_link,
-                                    media_url=(_saved or _img)[:1000],
-                                    taken_at=_ts,
-                                ))
+                            _new_stories = await _store_story_frames(
+                                db, target, tuname, _st, ctx.request, _watch_ts
+                            )
+                            for _ in range(_new_stories):
                                 events_list.append("1 new story")
-                            # Stories die after ~24h: keep only the live window.
-                            db.query(MediaItem).filter(
-                                MediaItem.target_id == target.id,
-                                MediaItem.kind == "story",
-                                MediaItem.taken_at < int(_t3.time()) - 26 * 3600,
-                            ).delete(synchronize_session=False)
                     except Exception as _st_err:
                         _fallback_note(
                             tuname,
