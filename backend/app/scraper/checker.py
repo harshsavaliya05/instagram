@@ -630,33 +630,55 @@ _DLG_SCROLL_JS = """async (args) => {
                 }"""
 
 
-async def _page_stories(ctx, username: str, beat=None) -> list[dict]:
-    """Active stories, read from the page itself (the JSON API is throttled).
+async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], bool]:
+    """Active stories, read the way a person sees them.
 
-    Opening /stories/<user>/ makes Instagram fetch the reel, and that single
-    payload carries EVERY frame — pk, taken_at, thumbnail — so nothing is
-    swiped through and no story gets flipped. It also parses the JSON blobs
-    the server embeds in the shell, for sessions that never fire an XHR.
+    The JSON API is throttled, so the only signal is the page itself: a story
+    ring around the profile photo means this account has a live story. We click
+    the PHOTO (random point, random moment, cursor gliding in — never the same
+    spot twice) and read Instagram's own viewer payload instead of swiping, so
+    no frame is flipped through. Both the GraphQL/XHR response and the JSON
+    blobs the shell embeds are parsed; a frame that was already stored can
+    never fire twice (the caller keys on media_pk).
 
-    Returns [{pk, taken_at, img}] (oldest first), empty when there is no
-    active story.
+    Returns (frames sorted by time, ring_seen).
     """
     import json as _json
 
     out: dict[str, dict] = {}
-    page = await ctx.new_page()
     payloads: list = []
 
     def _grab(resp) -> None:
         u = (resp.url or "").lower()
         if "reels_media" in u or "graphql" in u or "story" in u:
-            if len(payloads) < 14:
+            if len(payloads) < 16:
                 payloads.append(resp)
+
+    def _img_of(node: dict) -> str:
+        try:
+            cands = ((node.get("image_versions2") or {}).get("candidates") or [])
+            if cands:
+                best = max(cands, key=lambda c: int(c.get("width") or 0))
+                u = str(best.get("url") or "")
+                if u:
+                    return u
+        except Exception:
+            pass
+        for key in ("display_url", "image_url", "thumbnail_url", "thumbnail_src"):
+            u = str(node.get(key) or "")
+            if u.startswith("https://"):
+                return u
+        try:
+            vv = node.get("video_versions") or []
+            if vv:
+                return str(vv[0].get("url") or "")
+        except Exception:
+            pass
+        return ""
 
     def _walk(node, acc: list) -> None:
         if isinstance(node, dict):
-            if ("pk" in node and "taken_at" in node
-                    and ("image_versions2" in node or "video_versions" in node)):
+            if "pk" in node and "taken_at" in node:
                 acc.append(node)
             for v in node.values():
                 _walk(v, acc)
@@ -671,30 +693,116 @@ async def _page_stories(ctx, username: str, beat=None) -> list[dict]:
             pk = str(it.get("pk") or it.get("id") or "").split("_")[0]
             if not pk.isdigit() or pk in out:
                 continue
-            img = ""
-            try:
-                cands = ((it.get("image_versions2") or {}).get("candidates") or [])
-                if cands:
-                    best = max(cands, key=lambda c: int(c.get("width") or 0))
-                    img = str(best.get("url") or "")
-            except Exception:
-                img = ""
             ts = int(it.get("taken_at") or 0)
-            if img and ts > 0:
-                out[pk] = {"pk": pk, "taken_at": ts, "img": img}
+            if ts <= 0:
+                continue
+            img = _img_of(it)
+            if not img and not it.get("story_media_has_audio") and not it.get("has_audio"):
+                # no cover and no story marker at all: not a story frame
+                if not (it.get("media_type") in (1, 2) or it.get("original_width")):
+                    continue
+            out[pk] = {"pk": pk, "taken_at": ts, "img": img, "video": bool(it.get("video_versions"))}
 
     try:
         page.on("response", _grab)
-        await page.goto(
-            f"{BASE}/stories/{username.lower()}/",
-            wait_until="domcontentloaded", timeout=30000,
-        )
-        # Let the viewer's own request land, then look at it for a beat like a
-        # person would (never swiping: the payload already has every frame).
-        for _ in range(10):
+        box = await page.evaluate("""() => {
+            const root = document.querySelector('header') || document.body;
+            const rect = (el) => {
+                try {
+                    const r = el.getBoundingClientRect();
+                    return r && r.width > 0 ? r : null;
+                } catch (e) { return null; }
+            };
+            const sized = (r) => r && r.width >= 36 && r.width <= 480
+                && Math.abs(r.width - r.height) < 34;
+            const rings = [];
+            for (const c of root.querySelectorAll('canvas')) {
+                const r = rect(c);
+                if (sized(r)) rings.push({r: r, how: 'canvas'});
+            }
+            for (const e of root.querySelectorAll('div, span, a, button, svg')) {
+                const r = rect(e);
+                if (!sized(r)) continue;
+                const cs = getComputedStyle(e);
+                if (/gradient/i.test(cs.backgroundImage || '')) {
+                    rings.push({r: r, how: 'gradient'});
+                    continue;
+                }
+                if (e.tagName.toLowerCase() === 'svg'
+                    && /gradient/i.test(cs.stroke || '')) {
+                    rings.push({r: r, how: 'svg'});
+                }
+            }
+            for (const a of root.querySelectorAll('a[href*="/stories/"]')) {
+                const r = rect(a);
+                if (sized(r)) rings.push({r: r, how: 'link'});
+            }
+            for (const e of root.querySelectorAll('[aria-label]')) {
+                const lab = (e.getAttribute('aria-label') || '').toLowerCase();
+                if (!/story|stories/.test(lab)) continue;
+                const r = rect(e);
+                if (sized(r)) rings.push({r: r, how: 'aria'});
+            }
+            let photo = null;
+            for (const im of root.querySelectorAll('img')) {
+                const alt = (im.alt || '').toLowerCase();
+                const named = alt.includes('profile picture') || alt.includes('profile photo');
+                const r = rect(im);
+                if (!named && !(r && sized(r))) continue;
+                if (!photo) photo = {el: im, r: r, alt: im.alt || ''};
+            }
+            let best = null;
+            for (const c of rings) if (!best || c.r.width > best.r.width) best = c;
+            let target = best ? best.r : null;
+            let how = best ? best.how : 'none';
+            if (!target && photo) {
+                const wrap = photo.el.closest('button, a, [role="button"]')
+                    || photo.el.parentElement || photo.el;
+                const r = rect(wrap) || photo.r;
+                if (r && r.width >= 36) { target = r; how = 'photo'; }
+            }
+            return {
+                found: !!target,
+                ring: !!best,
+                ringHow: how,
+                x: target ? target.left : 0,
+                y: target ? target.top : 0,
+                w: target ? target.width : 0,
+                h: target ? target.height : 0,
+                alt: photo ? photo.alt : '',
+            };
+        }""") or {}
+        ring = bool(box.get("ring"))
+        if not box.get("found") or float(box.get("w") or 0) < 36:
+            _fallback_note(username, "stories: no profile photo or story ring in the header")
+            return [], ring
+        if not ring:
+            # No ring around the photo = nothing live to open. Same rule the
+            # admin reads on screen, so nothing is clicked and nothing alleged.
+            return [], False
+        # Random point inside the photo, random beat before it, cursor gliding
+        # over — the click must never look like the same machine click twice.
+        bx, by = float(box["x"]), float(box["y"])
+        bw, bh = float(box["w"]), float(box["h"])
+        px = bx + bw * random.uniform(0.28, 0.72)
+        py = by + bh * random.uniform(0.28, 0.72)
+        try:
+            await page.mouse.move(
+                px + random.uniform(-60, 60), py + random.uniform(-60, 60),
+                steps=random.randint(6, 20),
+            )
+            await asyncio.sleep(random.uniform(0.5, 2.2))
+            await page.mouse.move(px, py, steps=random.randint(4, 12))
+            await asyncio.sleep(random.uniform(0.3, 1.3))
+            await page.mouse.click(px, py, delay=random.randint(70, 190))
+        except Exception as exc:
+            _fallback_note(username, f"stories: photo click failed: {type(exc).__name__}: {exc}")
+            return [], ring
+        # Let the viewer's own request land, then watch it for a beat.
+        for _ in range(12):
             if payloads:
                 break
-            await asyncio.sleep(0.8)
+            await asyncio.sleep(0.7)
         await asyncio.sleep(2.0 + random.random() * 3.5)
         if beat is not None:
             try:
@@ -712,8 +820,8 @@ async def _page_stories(ctx, username: str, beat=None) -> list[dict]:
                 _absorb(_json.loads(txt))
             except Exception:
                 continue
-        # The shell usually carries a partial reel and the XHR the rest (or the
-        # other way round): read both, dedupe by pk.
+        # The shell usually carries part of the reel and the XHR the rest (or
+        # the other way round): read both, dedupe by pk.
         try:
             blobs = await page.evaluate("""() => Array.from(
                 document.querySelectorAll('script[type="application/json"]'))
@@ -727,20 +835,24 @@ async def _page_stories(ctx, username: str, beat=None) -> list[dict]:
                 _absorb(_json.loads(txt))
             except Exception:
                 continue
-        if not out and payloads:
+        if ring and not out:
             _fallback_note(
                 username,
-                f"stories: {len(payloads)} response(s) but no story frames parsed",
+                f"stories: ring={box.get('ringHow') or 'yes'} but the viewer gave no frames "
+                f"({len(payloads)} response(s))",
             )
+        return sorted(out.values(), key=lambda s: s["taken_at"]), ring
     except Exception as exc:
         # Never silent: a dead viewer must not look like "no story today".
         _fallback_note(username, f"stories page failed: {type(exc).__name__}: {exc}")
+        return [], False
     finally:
+        # Leave the story viewer the way a person would (no swiping, no likes).
         try:
-            await page.close()
+            await page.keyboard.press("Escape")
+            await asyncio.sleep(random.uniform(0.6, 1.8))
         except Exception:
             pass
-    return sorted(out.values(), key=lambda s: s["taken_at"])
 
 
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
@@ -886,6 +998,11 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         )
 
         following_list: list[str] = []
+        # Stories: read at the very end, by clicking the profile photo (see
+        # _page_stories). Nothing after it touches the page's DOM, so a viewer
+        # that paints over the profile can never disturb the harvest.
+        _stories_list: list[dict] = []
+        _story_ring = False
         # Function-scope flag: the return dict below always reports it, so it
         # MUST exist even when the dialog never opened (a missing init here
         # crashed every fallback check with UnboundLocalError).
@@ -1105,24 +1222,6 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
 
         if expected_following > 0 and len(following_list) > expected_following:
             following_list = following_list[:expected_following]
-
-        # Stories: the page viewer is the only way left while the JSON API is
-        # throttled. A person opens them after the profile, before the grid.
-        # Private accounts are never touched (same rule as the list).
-        _stories_list: list[dict] = []
-        if not is_private:
-            try:
-                await asyncio.sleep(_dlg_pause(pause_state, 4.0, 8.0))
-                if monitor_name:
-                    _set_detail(monitor_name, "checking stories…")
-                _stories_list = await _page_stories(ctx, username, beat=beat)
-                if monitor_name:
-                    _set_detail(
-                        monitor_name,
-                        f"stories {len(_stories_list)} · now scanning posts…",
-                    )
-            except Exception as _st_exc:
-                _fallback_note(username, f"stories failed: {type(_st_exc).__name__}: {_st_exc}")
 
         grid_posts = []
         try:
@@ -1370,6 +1469,26 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                 _kept.append(_d)
         grid_detail = _kept
 
+        # Stories last: the ring around the profile photo is the only honest
+        # signal left (the JSON API is throttled), so a person clicks the photo
+        # at a random point and a random moment and reads the viewer's own
+        # payload. Private accounts are skipped, same rule as the list.
+        if not is_private:
+            try:
+                await asyncio.sleep(_dlg_pause(pause_state, 4.0, 9.0))
+                if monitor_name:
+                    _set_detail(monitor_name, "checking stories…")
+                _stories_list, _story_ring = await _page_stories(page, username, beat=beat)
+                if monitor_name:
+                    _set_detail(
+                        monitor_name,
+                        f"stories {len(_stories_list)}"
+                        + (f" · ring {_story_ring}" if _stories_list or _story_ring else "")
+                        + " · done",
+                    )
+            except Exception as _st_exc:
+                _fallback_note(username, f"stories failed: {type(_st_exc).__name__}: {_st_exc}")
+
         # Exact digits like the profile shows: re-scan after all scrolling.
         exact = await _scan_gql()
 
@@ -1388,6 +1507,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "grid_detail": grid_detail,
             "is_private": is_private,
             "stories": _stories_list,
+            "story_ring": _story_ring,
         }
     except Exception:
         # Never silent: a swallowed error here looks like "Instagram gave
@@ -1807,7 +1927,14 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         from datetime import timezone as _tz3
 
                         _st = fb.get("stories")
+                        if fb.get("story_ring") and not _st:
+                            # The ring said there is a live story, but Instagram
+                            # handed us nothing: say it out loud instead of
+                            # looking like "no story today".
+                            events_list.append("Story ring seen but no frames returned")
                         if isinstance(_st, list):
+                            _now_ts = int(_t3.time())
+                            _live_cut = _now_ts - 26 * 3600
                             _watch_ts = int(
                                 (target.created_at or _dt3.now(_tz3.utc)).timestamp()
                             )
@@ -1823,6 +1950,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 _img = str(_s.get("img") or "")
                                 if not _pk.isdigit() or _pk in _known_story:
                                     continue
+                                if _ts < _live_cut:
+                                    continue  # expired frame: not a live story
                                 _known_story.add(_pk)
                                 _saved = ""
                                 if _ts >= _watch_ts and _img:
