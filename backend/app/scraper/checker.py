@@ -630,6 +630,119 @@ _DLG_SCROLL_JS = """async (args) => {
                 }"""
 
 
+async def _page_stories(ctx, username: str, beat=None) -> list[dict]:
+    """Active stories, read from the page itself (the JSON API is throttled).
+
+    Opening /stories/<user>/ makes Instagram fetch the reel, and that single
+    payload carries EVERY frame — pk, taken_at, thumbnail — so nothing is
+    swiped through and no story gets flipped. It also parses the JSON blobs
+    the server embeds in the shell, for sessions that never fire an XHR.
+
+    Returns [{pk, taken_at, img}] (oldest first), empty when there is no
+    active story.
+    """
+    import json as _json
+
+    out: dict[str, dict] = {}
+    page = await ctx.new_page()
+    payloads: list = []
+
+    def _grab(resp) -> None:
+        u = (resp.url or "").lower()
+        if "reels_media" in u or "graphql" in u or "story" in u:
+            if len(payloads) < 14:
+                payloads.append(resp)
+
+    def _walk(node, acc: list) -> None:
+        if isinstance(node, dict):
+            if ("pk" in node and "taken_at" in node
+                    and ("image_versions2" in node or "video_versions" in node)):
+                acc.append(node)
+            for v in node.values():
+                _walk(v, acc)
+        elif isinstance(node, list):
+            for v in node:
+                _walk(v, acc)
+
+    def _absorb(data) -> None:
+        acc: list = []
+        _walk(data, acc)
+        for it in acc:
+            pk = str(it.get("pk") or it.get("id") or "").split("_")[0]
+            if not pk.isdigit() or pk in out:
+                continue
+            img = ""
+            try:
+                cands = ((it.get("image_versions2") or {}).get("candidates") or [])
+                if cands:
+                    best = max(cands, key=lambda c: int(c.get("width") or 0))
+                    img = str(best.get("url") or "")
+            except Exception:
+                img = ""
+            ts = int(it.get("taken_at") or 0)
+            if img and ts > 0:
+                out[pk] = {"pk": pk, "taken_at": ts, "img": img}
+
+    try:
+        page.on("response", _grab)
+        await page.goto(
+            f"{BASE}/stories/{username.lower()}/",
+            wait_until="domcontentloaded", timeout=30000,
+        )
+        # Let the viewer's own request land, then look at it for a beat like a
+        # person would (never swiping: the payload already has every frame).
+        for _ in range(10):
+            if payloads:
+                break
+            await asyncio.sleep(0.8)
+        await asyncio.sleep(2.0 + random.random() * 3.5)
+        if beat is not None:
+            try:
+                beat()
+            except Exception:
+                pass
+        for resp in payloads:
+            try:
+                txt = await resp.text()
+            except Exception:
+                continue
+            if "taken_at" not in txt:
+                continue
+            try:
+                _absorb(_json.loads(txt))
+            except Exception:
+                continue
+        # The shell usually carries a partial reel and the XHR the rest (or the
+        # other way round): read both, dedupe by pk.
+        try:
+            blobs = await page.evaluate("""() => Array.from(
+                document.querySelectorAll('script[type="application/json"]'))
+                .map(s => (s.textContent || '').slice(0, 400000))""")
+        except Exception:
+            blobs = []
+        for txt in blobs or []:
+            if "taken_at" not in (txt or ""):
+                continue
+            try:
+                _absorb(_json.loads(txt))
+            except Exception:
+                continue
+        if not out and payloads:
+            _fallback_note(
+                username,
+                f"stories: {len(payloads)} response(s) but no story frames parsed",
+            )
+    except Exception as exc:
+        # Never silent: a dead viewer must not look like "no story today".
+        _fallback_note(username, f"stories page failed: {type(exc).__name__}: {exc}")
+    finally:
+        try:
+            await page.close()
+        except Exception:
+            pass
+    return sorted(out.values(), key=lambda s: s["taken_at"])
+
+
 async def _page_fallback(ctx, username: str, stored_following: int = 0,
                      has_baseline: bool = False, stored_posts: int = 0,
                      anchor_codes: list | None = None, beat=None,
@@ -993,6 +1106,24 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         if expected_following > 0 and len(following_list) > expected_following:
             following_list = following_list[:expected_following]
 
+        # Stories: the page viewer is the only way left while the JSON API is
+        # throttled. A person opens them after the profile, before the grid.
+        # Private accounts are never touched (same rule as the list).
+        _stories_list: list[dict] = []
+        if not is_private:
+            try:
+                await asyncio.sleep(_dlg_pause(pause_state, 4.0, 8.0))
+                if monitor_name:
+                    _set_detail(monitor_name, "checking stories…")
+                _stories_list = await _page_stories(ctx, username, beat=beat)
+                if monitor_name:
+                    _set_detail(
+                        monitor_name,
+                        f"stories {len(_stories_list)} · now scanning posts…",
+                    )
+            except Exception as _st_exc:
+                _fallback_note(username, f"stories failed: {type(_st_exc).__name__}: {_st_exc}")
+
         grid_posts = []
         try:
             grid_posts = await page.evaluate("""() => {
@@ -1256,6 +1387,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "grid_posts": grid_posts,
             "grid_detail": grid_detail,
             "is_private": is_private,
+            "stories": _stories_list,
         }
     except Exception:
         # Never silent: a swallowed error here looks like "Instagram gave
@@ -1663,6 +1795,73 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                             new_text=new_av[:1000],
                         ))
                         events_list.append("Photo changed")
+
+                    # 2. Stories. The page path reads every active frame from
+                    # the viewer's own payload (the API is throttled). A frame
+                    # already stored never re-fires, and a frame older than the
+                    # watch start was never "new" to the user — silent track,
+                    # exactly like the grid rule.
+                    try:
+                        import time as _t3
+                        from datetime import datetime as _dt3
+                        from datetime import timezone as _tz3
+
+                        _st = fb.get("stories")
+                        if isinstance(_st, list):
+                            _watch_ts = int(
+                                (target.created_at or _dt3.now(_tz3.utc)).timestamp()
+                            )
+                            _known_story = {
+                                m.media_pk
+                                for m in db.query(MediaItem)
+                                .filter_by(target_id=target.id, kind="story").all()
+                            }
+                            _story_link = f"{BASE}/stories/{tuname.lower()}/"
+                            for _s in _st:
+                                _pk = str(_s.get("pk") or "")
+                                _ts = int(_s.get("taken_at") or 0)
+                                _img = str(_s.get("img") or "")
+                                if not _pk.isdigit() or _pk in _known_story:
+                                    continue
+                                _known_story.add(_pk)
+                                _saved = ""
+                                if _ts >= _watch_ts and _img:
+                                    try:
+                                        from .media_store import save_image as _svst
+
+                                        _fn = await _svst(ctx.request, _img, f"story_{_pk}")
+                                        if _fn:
+                                            _saved = f"/media/{_fn}"
+                                    except Exception:
+                                        _saved = ""
+                                db.add(MediaItem(
+                                    target_id=target.id, media_pk=_pk, kind="story",
+                                    shortcode="", permalink=_story_link,
+                                    caption="", image_url=_img[:500], taken_at=_ts,
+                                ))
+                                if _ts < _watch_ts:
+                                    continue
+                                db.add(Detection(
+                                    account=tuname,
+                                    type="New story",
+                                    detail="New story frame · expires in ~24 h",
+                                    caption="Story frame, expiring soon.",
+                                    link=_story_link,
+                                    media_url=(_saved or _img)[:1000],
+                                    taken_at=_ts,
+                                ))
+                                events_list.append("1 new story")
+                            # Stories die after ~24h: keep only the live window.
+                            db.query(MediaItem).filter(
+                                MediaItem.target_id == target.id,
+                                MediaItem.kind == "story",
+                                MediaItem.taken_at < int(_t3.time()) - 26 * 3600,
+                            ).delete(synchronize_session=False)
+                    except Exception as _st_err:
+                        _fallback_note(
+                            tuname,
+                            f"story handling failed: {type(_st_err).__name__}: {_st_err}",
+                        )
 
                     # 3. Grid Comparison with honest gap-fill.
                     # Rule: timing decides, never position. Pinned old posts
