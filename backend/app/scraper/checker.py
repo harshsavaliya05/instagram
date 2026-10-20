@@ -295,33 +295,24 @@ def _prune_storage(db, target, keep_media: int = 3) -> list[str]:
     return dropped
 
 
-def _baseline_acceptable(
-    fetched_len: int, expected: int, *, diff: bool = False, stored_len: int = 0
-) -> bool:
-    """Store when the fetch is effectively complete.
+def _baseline_acceptable(fetched_len: int, expected: int) -> bool:
+    """Store when the fetch is close enough to the account's real count.
 
-    A FIRST baseline accepts 95% (or a shortfall of at most 2 accounts, which
-    covers the small profiles where Instagram hides one dead entry): Instagram
-    caps large lists, so waiting for a perfect match means scrolling forever.
+    95% is the bar, first list or refresh: Instagram caps big lists anyway (2012
+    on the profile, ~1973 visible), so demanding 98% meant a capped list was
+    rejected forever. A shortfall of at most 2 covers the small profiles where
+    Instagram hides one dead entry. Anything shorter is a scroll that stopped
+    early — store nothing, allege nothing, retry next cycle.
 
-    A DIFF against an existing list is stricter (98%) — there a short tail
-    would look like "unfollowed" — EXCEPT when the fetch is at least as long as
-    the list we already hold. Then every known name came back in the same
-    order, so the missing tail cannot be a broken scroll, it is Instagram's own
-    cap (2014 on the profile, 1973 visible); the diff still cannot invent an
-    unfollow, so 95% is the right bar. Without this a capped list is rejected
-    forever: 1973/2014 is 97%, permanently under 98%.
-
-    The shortfall is always recorded on the target in plain words, never faked.
+    A capped list never removes a stored name: callers suppress removals when
+    the fetch is shorter than the count, because a name nobody can see has not
+    left. What is missing is always written on the target in plain words.
     """
     if expected <= 0:
         return fetched_len > 0
     if fetched_len >= expected - 2:
         return True
-    if diff and stored_len > 0 and fetched_len >= stored_len:
-        return fetched_len * 100 >= expected * 95
-    pct = 98 if diff else 95
-    return fetched_len * 100 >= expected * pct
+    return fetched_len * 100 >= expected * 95
 
 
 def _count_move_detail(
@@ -1812,21 +1803,10 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                         except Exception:
                             total_fing = 0
 
-                        _first_baseline = not active_links
-                        # First list ever: Instagram caps big lists, so 95% is
-                        # accepted and the shortfall is stated on the target in
-                        # plain words. A diff against an existing list stays
-                        # stricter (98%): there a missing tail would read as
-                        # "unfollowed". Below the bar we store NOTHING and say
-                        # why — never a half list dressed up as truth.
-                        # stored_len: when we already hold a list this long, a
-                        # short tail is Instagram's cap, not a broken scroll.
-                        _ok_list = _baseline_acceptable(
-                            len(fresh_following),
-                            total_fing,
-                            diff=not _first_baseline,
-                            stored_len=len(active_links),
-                        )
+                        # 95% is the bar, first list or refresh (see the helper).
+                        # Below it we store NOTHING and say why — never a half
+                        # list dressed up as truth.
+                        _ok_list = _baseline_acceptable(len(fresh_following), total_fing)
                         if not _ok_list:
                             # Partial scroll: fiction risk. Save nothing, fire
                             # nothing, cool down, retry next cycle. The reason
@@ -1875,6 +1855,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 prev_map = {l.followed_username.lower(): l for l in active_links}
                                 gone = [l for k, l in prev_map.items() if k not in fresh_users]
                                 came = [u for k, u in fresh_users.items() if k not in prev_map]
+                                # Instagram cut the list short: a name we cannot
+                                # see has not left, so nothing is alleged and no
+                                # stored name is dropped. The note below still
+                                # says how many names Instagram did not show.
+                                _capped = total_fing > 0 and len(fresh_users) < total_fing
+                                if _capped:
+                                    gone = []
                                 fire_gone = True
                                 if len(gone) >= MASS_REMOVE_MIN:
                                     if _follow_suspect.get(target.id) == {k for k in prev_map if k not in fresh_users}:
@@ -2260,10 +2247,11 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
         if row is not None and row.kind == "story":
             db.delete(row)
 
-    # Following: STRICT protocol. The profile count only decides WHETHER to
-    # scroll; a scrolled list is used only when COMPLETE (end reached, length
-    # within 2 of the expected count). Partial scrolls store nothing and
-    # allege nothing — they just cool down and retry next cycle.
+    # Following: 95% rule. The profile count only decides WHETHER to scroll; a
+    # scrolled list is stored when it reaches 95% of that count (Instagram caps
+    # big lists, so 100% is impossible). Anything shorter stores nothing and
+    # alleges nothing — it cools down and retries next cycle. When the fetch is
+    # short of the count, removals are not alleged: an unseen name has not left.
     last_links = db.query(FollowingLink).filter_by(target_id=target.id).all()
     tid = target.id
     active = [l for l in last_links if not l.removed]
@@ -2274,18 +2262,14 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
     # rest); exact equality would re-fetch 40+ API pages EVERY cycle.
     if (
         active
-        and not _baseline_acceptable(
-            len(active), expected, diff=True, stored_len=len(active)
-        )
+        and not _baseline_acceptable(len(active), expected)
         and not cooled
     ):
         _set_phase(monitor_name, "following")
         _park(db)  # following scroll can take minutes: free the connection
         live = await fetch_following(ctx, fresh.uid, _progress_beat(beat, monitor_name, target.username, expected))
         _park(db)
-        if not _baseline_acceptable(
-            len(live), expected, diff=True, stored_len=len(active)
-        ):
+        if not _baseline_acceptable(len(live), expected):
             # Incomplete scroll: any diff would be fiction. Save nothing,
             # fire nothing, try again later. Reason recorded for the admin.
             _follow_cooldown_until[tid] = time.time() + 3600
@@ -2304,6 +2288,12 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             prev_users = {l.followed_username.lower(): l.followed_username for l in active}
             prev_pic = {l.followed_username.lower(): (l.pic_url or "") for l in active}
             fevs = following_events(prev_users, live, had_baseline=True)
+            if len(live) < expected:
+                # Capped list: an unseen name is not an unfollow. Keep every
+                # stored name and allege nothing (the note above says how many
+                # Instagram did not show).
+                fevs = [e for e in fevs if not e.detail.startswith("Unfollowed")]
+                _follow_suspect.pop(tid, None)
             removals = [e for e in fevs if e.detail.startswith("Unfollowed")]
             if len(removals) >= MASS_REMOVE_MIN:
                 # Mass removal: believe it only if the exact same set shows
