@@ -1049,7 +1049,7 @@ async def _page_stories(page, username: str, beat=None) -> tuple[list[dict], boo
             _fallback_note(
                 username,
                 f"stories: ring={box.get('ringHow') or 'yes'} but the viewer gave no frames "
-                f"({len(payloads)} response(s))",
+                f"({len(payloads)} response(s), dashes {segments}, steps {steps})",
             )
         return sorted(out.values(), key=lambda s: s["taken_at"]), ring, {
             "segments": int(segments or len(out)),
