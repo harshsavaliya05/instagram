@@ -840,7 +840,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             # pause — never close the harvest before the third.
                             _set_detail(
                                 monitor_name,
-                                f"same digit {len(_collected)} · quiet {_dstall}/3 · waiting for more names…",
+                                f"end of list at {len(_collected)} · human retry {_dstall}/3 · checking for more names…",
                             )
                             if _dstall >= 3:
                                 _stalled = True
@@ -1856,9 +1856,10 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 gone = [l for k, l in prev_map.items() if k not in fresh_users]
                                 came = [u for k, u in fresh_users.items() if k not in prev_map]
                                 # Instagram cut the list short: a name we cannot
-                                # see has not left, so nothing is alleged and no
-                                # stored name is dropped. The note below still
-                                # says how many names Instagram did not show.
+                                # see is not proof that it left, so no unfollow
+                                # row is written. The saved list is still replaced
+                                # with exactly what the profile showed — the note
+                                # below says how many names were not exposed.
                                 _capped = total_fing > 0 and len(fresh_users) < total_fing
                                 if _capped:
                                     gone = []
@@ -1887,7 +1888,6 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     events_list.append(f"Followed {u}")
                                 if fire_gone:
                                     for l in gone:
-                                        l.removed = True
                                         dpic = (l.pic_url or "") or await _person_pic(ctx, l.followed_username)
                                         if dpic and not l.pic_url:
                                             l.pic_url = dpic[:1000]
@@ -1901,14 +1901,15 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                             media_url=(dpic or "")[:1000],
                                         ))
                                         events_list.append(f"Unfollowed {l.followed_username}")
-                                # Sync FollowingLink table by handle
-                                for l in last_links:
-                                    if (l.followed_username or "").lower() in fresh_users:
-                                        l.removed = False
-                                have = {(l.followed_username or "").lower() for l in last_links}
+                                # The fresh list REPLACES the old one — delete the
+                                # old rows, store exactly what the profile showed.
+                                # Keeping names Instagram no longer displays would
+                                # make the saved list drift away from the truth.
+                                db.query(FollowingLink).filter_by(target_id=target.id).delete(
+                                    synchronize_session=False
+                                )
                                 for k, u in fresh_users.items():
-                                    if k not in have:
-                                        db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
+                                    db.add(FollowingLink(target_id=target.id, followed_pk=k, followed_username=u))
                                 if not _fired_names:
                                     # Nothing changed by name: say what the list
                                     # actually gave, so "no row" stays readable.
@@ -2326,35 +2327,16 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             for f in live:
                 if valid_handle(f.username):
                     live_by_user.setdefault(f.username.lower(), f)
-            for l in last_links:
-                key = (l.followed_username or "").lower()
-                f = live_by_user.get(key)
-                if f is not None:
-                    l.removed = False
-                    l.followed_username = f.username
-                    if f.pk.isdigit():
-                        l.followed_pk = f.pk
-                    if f.pic_url:
-                        l.pic_url = f.pic_url[:1000]
-                    l.last_seen = _dt.now(_tz.utc)
-            if any(e.detail.startswith("Unfollowed") for e in fevs):
-                # Removals reach fevs only when confirmed (small diff, or a
-                # mass diff repeating identically on two complete fetches).
-                # A suspect cycle fires nothing and therefore stores nothing.
-                fresh_users = set(live_by_user)
-                for l in last_links:
-                    if (l.followed_username or "").lower() not in fresh_users and not l.removed:
-                        l.removed = True
-                        fp = fetched_pic.get((l.followed_username or "").lower(), "")
-                        if fp and not l.pic_url:
-                            l.pic_url = fp[:1000]
-            known_users = {(l.followed_username or "").lower() for l in last_links}
+            # The fresh list REPLACES the old one (same rule as the page path):
+            # delete the old rows, store exactly what was fetched.
+            db.query(FollowingLink).filter_by(target_id=target.id).delete(
+                synchronize_session=False
+            )
             for uname, f in live_by_user.items():
-                if uname not in known_users:
-                    db.add(FollowingLink(
-                        target_id=target.id, followed_pk=f.pk if f.pk.isdigit() else uname,
-                        followed_username=f.username, pic_url=(f.pic_url or "")[:1000],
-                    ))
+                db.add(FollowingLink(
+                    target_id=target.id, followed_pk=f.pk if f.pk.isdigit() else uname,
+                    followed_username=f.username, pic_url=(f.pic_url or "")[:1000],
+                ))
     elif not last_links:
         # No baseline yet: fetch, but store it ONLY if complete. Otherwise
         # cool down and retry — a partial first list must never become truth.
