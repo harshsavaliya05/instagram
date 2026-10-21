@@ -50,9 +50,9 @@ from .ig_client import (
 )
 from .scheduler import IST
 
-CHECK_TIMEOUT_SEC = 7200  # one target: the following dialog returns 12 names
-# per page, so a 2000-follow list needs ~60-75 min of human-paced capture; a
-# wedge still dies well before the watchdog, and the next cycle is pushed.
+CHECK_TIMEOUT_SEC = 12600  # one target: the following dialog returns 12
+# names per page and every page rests 30-45s, so a 2000-follow list needs
+# ~2-2.5h of human-paced capture; the next cycle is pushed while it runs.
 FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 # delete+new pair (net-zero count) can never hide longer than ~1h
 
@@ -588,6 +588,7 @@ class _FollowCapture:
         self.last_request_at = 0.0
         self.last_reason = ""
         self.label = ""
+        self.last_cursor: tuple[float, float] | None = None
         self._tasks: set[asyncio.Task] = set()
         self._closed = False
 
@@ -921,16 +922,24 @@ async def _dlg_burst(page, cap: _FollowCapture) -> bool:
     if await _dlg_loader(page):
         await _dlg_wait_loader(page, 30.0)
         await asyncio.sleep(0.7 + random.random() * 1.2)
-    # Random point inside the list viewport (never the header buttons).
-    x = float(box["sx"]) + float(box["sw"]) * random.uniform(0.24, 0.76)
-    y = float(box["sy"]) + float(box["sh"]) * random.uniform(0.26, 0.74)
+    # Random point inside the list viewport (never the header buttons) and
+    # never the same spot as last time: every burst lands somewhere new.
+    x = y = 0.0
+    for _ in range(8):
+        x = float(box["sx"]) + float(box["sw"]) * random.uniform(0.24, 0.76)
+        y = float(box["sy"]) + float(box["sh"]) * random.uniform(0.26, 0.74)
+        last = cap.last_cursor
+        if last is None or abs(x - last[0]) > 55 or abs(y - last[1]) > 45:
+            break
+    cap.last_cursor = (x, y)
     if cap.inflight > 0:
         return True
     try:
         await page.mouse.move(x, y, steps=random.randint(5, 16))
     except Exception:
         pass
-    await asyncio.sleep(random.uniform(2.0, 6.0))
+    # Admin's rule: 1-3s hold at the new spot, a fresh random time every time.
+    await asyncio.sleep(random.uniform(1.0, 3.0))
     if cap.inflight > 0:
         return True
     # 1) Real wheel nudges: the human part.
@@ -2010,8 +2019,6 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     _stalled = False
                     _off = 0
                     _wait_last = 0.0
-                    _next_long = random.randint(3, 5)
-                    _long_gap = 0
                     # Page one: the dialog fetched it on open. Take every
                     # source at once — the response listener, JSON embedded in
                     # the document, and the DOM — so nothing can be missed.
@@ -2143,23 +2150,12 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             break
                         if follow_cap.end_signal:
                             break
-                        # Cadence: a short human beat between pages, and the
-                        # admin's ~1 minute rest after every 3-5 pages (the gap
-                        # never repeats). Instagram's dialog returns only 12
-                        # names per page, so giving every single page the full
-                        # minute would take ~3 hours for a 2000-follow list —
-                        # the long rest is grouped, the stop-per-page is not.
-                        if _off >= _next_long:
-                            _gap = random.choice([g for g in (3, 4, 5) if g != _long_gap])
-                            _long_gap = _gap
-                            _next_long = _off + _gap
-                            _w = round(random.uniform(45.0, 90.0), 1)
-                            if _wait_last and abs(_w - _wait_last) < 6.0:
-                                _w = round(min(90.0, _w + 7.3), 1)
-                        else:
-                            _w = round(random.uniform(3.5, 8.5), 1)
-                            if _wait_last and abs(_w - _wait_last) < 1.5:
-                                _w = round(min(8.5, _w + 1.9), 1)
+                        # Admin's rule: once a page's data has been taken,
+                        # rest 30-45s at random before touching the wheel
+                        # again — never the same gap twice.
+                        _w = round(random.uniform(30.0, 45.0), 1)
+                        if _wait_last and abs(_w - _wait_last) < 3.0:
+                            _w = round(min(45.0, _w + 4.7), 1)
                         _wait_last = _w
                         _hold = await _dlg_box(page)
                         _hx = _hy = None
