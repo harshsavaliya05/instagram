@@ -26,9 +26,10 @@ psql \
   --host "$PGHOST" \
   --username "$POSTGRES_USER" \
   --dbname "$POSTGRES_DB" \
-  --set ON_ERROR_STOP=1 \
-  --set app_pw="$DB_APP_PASSWORD" \
-  --set migrator_pw="$DB_MIGRATOR_PASSWORD" <<'SQL'
+  --set ON_ERROR_STOP=1 <<'SQL'
+\getenv app_pw DB_APP_PASSWORD
+\getenv migrator_pw DB_MIGRATOR_PASSWORD
+
 -- Two login roles with deliberately different jobs:
 --   insta_migrator owns the schema and runs migrations/seeding.
 --   insta_app is the only credential the API container gets.
