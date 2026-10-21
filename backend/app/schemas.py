@@ -33,6 +33,9 @@ def clean_username(v: str) -> str:
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=128)
+    # Optional second shared secret, checked only after the password is valid.
+    # Empty/omitted on the first request; the frontend asks for it next.
+    security_key: str | None = Field(default=None, max_length=128)
 
 
 class TokenOut(BaseModel):

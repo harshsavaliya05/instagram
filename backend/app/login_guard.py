@@ -131,6 +131,27 @@ def login_start(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
     return 0, left
 
 
+def login_cancel(db: Session, keys: tuple[str, ...]) -> None:
+    """Release one reservation without recording a password failure.
+
+    The login endpoint uses this for the first step of the optional security-key
+    flow: the password was correct, but the request intentionally returns before
+    issuing a token. Releasing the reservation prevents the second request from
+    consuming two attempts (and locking after a correct password).
+    """
+    rows = (
+        db.query(models.LoginAttempt)
+        .filter(models.LoginAttempt.key.in_(keys))
+        .with_for_update()
+        .all()
+    )
+    for row in rows:
+        count = int(row.fail_count or 0)
+        if count > 0:
+            row.fail_count = count - 1
+    db.commit()
+
+
 def login_failed(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
     """Finish a reserved attempt that turned out to be wrong.
 

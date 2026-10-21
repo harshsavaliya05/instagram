@@ -20,6 +20,9 @@ Edit `.env` and set:
 - `DB_MIGRATOR_PASSWORD` — a third long random password for the schema-owner
   migration/seed job. Do not give it to the API container.
 - `JWT_SECRET` — at least 32 random characters.
+- `LOGIN_SECURITY_KEY` — optional second password asked after a valid password.
+  Leave empty to disable. It is a shared server-side secret, **not** real MFA;
+  do not reuse a login password.
 - `ADMIN_PASSWORD` — first login for user `harsh`; 8+ chars, uppercase,
   digit, special character.
 - `ALLOWED_HOSTS` / `CORS_ORIGINS` — your public hostname when deploying.

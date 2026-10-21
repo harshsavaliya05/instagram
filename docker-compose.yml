@@ -100,6 +100,7 @@ services:
       DB_USER: insta_app
       DB_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of 32+ chars in .env}
+      LOGIN_SECURITY_KEY: ${LOGIN_SECURITY_KEY:-}
       APP_ENV: production
       DEBUG: "false"
       AUTO_SCHEMA: "false"

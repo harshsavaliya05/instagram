@@ -18,7 +18,12 @@ export type NewMember = {
 
 export type LoginResult =
   | { ok: true }
-  | { ok: false; message: string; retryAfter?: number };
+  | {
+      ok: false;
+      message: string;
+      retryAfter?: number;
+      securityKeyRequired?: boolean;
+    };
 
 type AuthState = {
   token: string | null;
@@ -27,7 +32,7 @@ type AuthState = {
   loading: boolean;
   /** False only when a dev HMR update duplicated the context module. */
   ready: boolean;
-  login: (username: string, password: string) => Promise<LoginResult>;
+  login: (username: string, password: string, securityKey?: string) => Promise<LoginResult>;
   logout: () => void;
   refreshUsers: () => Promise<void>;
   addUser: (u: NewMember) => Promise<string | null>;
@@ -139,7 +144,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token, loadMe, refreshUsers]);
 
-  const login = async (username: string, password: string): Promise<LoginResult> => {
+  const login = async (
+    username: string,
+    password: string,
+    securityKey?: string,
+  ): Promise<LoginResult> => {
     try {
       if (import.meta.env.VITE_DEMO_MODE === "true") {
         const out = await demoLogin(username, password);
@@ -152,7 +161,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const out = await api<{ access_token: string; username: string; role: Role }>(
         "/auth/login",
-        { method: "POST", body: { username: username.trim(), password } }
+        {
+          method: "POST",
+          body: {
+            username: username.trim(),
+            password,
+            ...(securityKey ? { security_key: securityKey } : {}),
+          },
+        }
       );
       localStorage.setItem("crm-token", out.access_token);
       localStorage.setItem("crm-user", out.username);
@@ -169,7 +185,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             retryAfter: e.retryAfter ?? 60,
           };
         }
-        if (e.status === 401) return { ok: false, message: e.message };
+        if (e.status === 401) {
+          return {
+            ok: false,
+            message: e.message,
+            securityKeyRequired: e.code === "security_key_required",
+          };
+        }
       }
       return { ok: false, message: "Server unreachable. Please try again." };
     }

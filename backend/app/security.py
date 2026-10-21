@@ -25,6 +25,27 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+def login_security_key_required() -> bool:
+    """True when the optional post-password second secret is configured."""
+    return bool(settings.LOGIN_SECURITY_KEY.strip())
+
+
+def login_security_key_ok(candidate: str | None) -> bool:
+    """Constant-time check of the optional shared second login secret.
+
+    This is deliberately server-side only. It is a second shared password, not
+    a hardware/authenticator MFA factor; do not call it phishing-resistant MFA.
+    """
+    expected = settings.LOGIN_SECURITY_KEY.strip()
+    if not expected:
+        return True
+    if not candidate:
+        return False
+    # compare_digest(str, str) only accepts ASCII; env values or user input may
+    # contain Unicode, so compare UTF-8 bytes instead of raising a 500.
+    return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
+
+
 def make_token(username: str, role: str, token_version: int = 0) -> str:
     now = dt.datetime.now(dt.timezone.utc)
     exp = now + dt.timedelta(minutes=max(5, min(1440, settings.JWT_EXPIRE_MINUTES)))

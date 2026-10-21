@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     JWT_SECRET: str = ""
     JWT_EXPIRE_MINUTES: int = 720
     CORS_ORIGINS: str = "http://localhost:3000"
+    # Optional second login secret, checked only after the password is valid.
+    # This is an extra shared password, NOT a real MFA factor. Empty disables
+    # the second step. Set it as an environment secret, never in frontend code.
+    LOGIN_SECURITY_KEY: str = ""
 
     # "production" turns off API docs, enables HSTS behind HTTPS and refuses
     # wildcard CORS. Keep the default development-friendly.

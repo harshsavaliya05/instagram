@@ -7,6 +7,7 @@ from ..deps import current_user, require_roles
 from ..login_guard import (
     ip_failed,
     ip_login_status,
+    login_cancel,
     login_failed,
     login_start,
     login_succeeded,
@@ -17,6 +18,8 @@ from ..security import (
     client_ip,
     hash_password,
     ip_key,
+    login_security_key_ok,
+    login_security_key_required,
     make_token,
     verify_password,
 )
@@ -119,6 +122,29 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
                 f"{'attempt' if left == 1 else 'attempts'} left."
             )
         _raise_login_failure(db, ip, username_wait, left, message)
+
+    # Optional second step. This is a shared server-side secret, not a real
+    # MFA factor. Do not reveal it to the frontend or count a missing key as a
+    # password failure (the password was correct). A wrong key is a failed
+    # login attempt and is rate-limited with the same username/IP counters.
+    if login_security_key_required():
+        if not body.security_key:
+            login_cancel(db, keys)
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "Password accepted. Enter your security key.",
+                headers={"X-Security-Key-Required": "1"},
+            )
+        if not login_security_key_ok(body.security_key):
+            username_wait, left = login_failed(db, keys)
+            _raise_login_failure(
+                db,
+                ip,
+                username_wait,
+                left,
+                f"Wrong security key. {left} "
+                f"{'attempt' if left == 1 else 'attempts'} left.",
+            )
 
     login_succeeded(db, keys)
     return schemas.TokenOut(

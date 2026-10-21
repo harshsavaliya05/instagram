@@ -12,10 +12,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import models
-from app.config import Settings
+from app.config import Settings, settings
 from app.login_guard import (
     ip_failed,
     ip_login_status,
+    login_cancel,
     login_failed,
     login_start,
     login_succeeded,
@@ -30,6 +31,8 @@ from app.schemas import (
 from app.scraper.media_store import is_safe_remote_url
 from app.security import (
     ip_key,
+    login_security_key_ok,
+    login_security_key_required,
     make_token,
     media_signature,
     rate_ok,
@@ -79,6 +82,46 @@ def test_ssrf_guard_blocks_internal_targets():
     assert not is_safe_remote_url("https://169.254.169.254/latest/meta-data/")
     assert not is_safe_remote_url("https://evil.example/x.jpg")
     assert not is_safe_remote_url("https://cdninstagram.com.evil.example/x.jpg")
+
+
+def test_login_security_key_is_optional_and_constant_time_checked():
+    original = settings.LOGIN_SECURITY_KEY
+    try:
+        settings.LOGIN_SECURITY_KEY = ""
+        assert not login_security_key_required()
+        assert login_security_key_ok(None)
+        assert login_security_key_ok("")
+
+        settings.LOGIN_SECURITY_KEY = "test-key"
+        assert login_security_key_required()
+        assert login_security_key_ok("test-key")
+        assert not login_security_key_ok(None)
+        assert not login_security_key_ok("")
+        assert not login_security_key_ok("TEST-KEY")
+        assert not login_security_key_ok("test-key ")
+        assert not login_security_key_ok("pässword")
+    finally:
+        settings.LOGIN_SECURITY_KEY = original
+
+
+def test_login_cancel_releases_only_the_reservation():
+    engine = create_engine("sqlite:///:memory:")
+    models.LoginAttempt.__table__.create(engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    keys = (f"login-user:cancel-{time.time()}",)
+    try:
+        assert login_start(db, keys) == (0, 2)
+        login_cancel(db, keys)
+        assert login_start(db, keys) == (0, 2)
+        assert login_start(db, keys) == (0, 1)
+        assert login_start(db, keys) == (0, 0)
+        # Once the third reservation exists, the key step must not grant a
+        # fourth check.
+        assert login_start(db, keys)[0] > 0
+    finally:
+        db.close()
+        engine.dispose()
 
 
 def test_username_validation():

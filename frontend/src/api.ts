@@ -11,10 +11,12 @@ export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 export class ApiError extends Error {
   status: number;
   retryAfter?: number;
-  constructor(status: number, message: string, retryAfter?: number) {
+  code?: string;
+  constructor(status: number, message: string, retryAfter?: number, code?: string) {
     super(message);
     this.status = status;
     this.retryAfter = retryAfter;
+    this.code = code;
   }
 }
 
@@ -260,7 +262,10 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
       /* keep default */
     }
     const retryAfter = Number(res.headers.get("Retry-After")) || undefined;
-    throw new ApiError(res.status, msg, retryAfter);
+    const code = res.headers.get("X-Security-Key-Required")
+      ? "security_key_required"
+      : undefined;
+    throw new ApiError(res.status, msg, retryAfter, code);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

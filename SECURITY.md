@@ -10,6 +10,13 @@ the system is unhackable.
   New/reset app passwords must be at least 8 characters with 1 uppercase letter,
   1 number and 1 special character. Unknown usernames pay the same bcrypt cost
   so timing does not reveal whether an account exists.
+- **Optional second password**: when `LOGIN_SECURITY_KEY` is set, the API asks
+  for an additional shared secret **after** the password is valid, and only then
+  issues a JWT. The value is server-side only, compared with
+  `hmac.compare_digest`, and empty disables the step. A missing key is not
+  counted as a password failure; a wrong key uses the same username/IP
+  counters as a wrong password. This is **not MFA**: it is one shared secret,
+  not an authenticator/passkey. If it leaks, it adds no protection.
 - **Login lockout**: 3 wrong attempts lock that username globally for 60
   seconds. The lock is not tied to an IP or device, so using another
   browser/device does not reset it; it also avoids locking every user behind a
@@ -81,7 +88,9 @@ the system is unhackable.
    `X-Forwarded-For` / `X-Forwarded-Proto`; enforce HTTPS at that proxy. The
    Docker nginx config overwrites `X-Forwarded-For` with `$remote_addr`.
 4. Generate a long random `JWT_SECRET`; changing it invalidates all tokens and
-   media links. Rotate it if it was ever exposed.
+   media links. Rotate it if it was ever exposed. Set `LOGIN_SECURITY_KEY` to a
+   long random second password if you want the extra login step; treat it as a
+   shared secret, not as MFA.
 5. Rotate the Instagram/HF/DB credentials that have appeared in deploy files or
    URLs. Never commit `.env`, `.sessions`, `.login-profiles` or media.
 6. Run a single API worker (the general rate limiter is in-process) or move that
@@ -115,9 +124,11 @@ the system is unhackable.
   network lock for everyone behind it. Keep a manual admin escape hatch:
   `DELETE FROM ip_attempts WHERE ip = '<address>';` (run as the admin or
   migrator role; the API role cannot do this).
-- This is rate limiting, not bot-proofing. There is no CAPTCHA/MFA, and a
-  distributed botnet with many IPv4/IPv6 networks can still make attempts at the
-  per-account ceiling. Strong unique passwords and HTTPS are still essential.
+- This is rate limiting, not bot-proofing. The optional `LOGIN_SECURITY_KEY` is
+  a shared second password, not MFA: it does not stop a stolen password plus a
+  leaked key. There is no CAPTCHA/authenticator MFA, and a distributed botnet
+  with many IPv4/IPv6 networks can still make attempts at the per-account
+  ceiling. Strong unique passwords and HTTPS are still essential.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level
