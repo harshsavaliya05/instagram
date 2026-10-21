@@ -3,7 +3,7 @@
 The previous counters lived in a Python dict: restarting the backend (or
 running more than one worker) reset the 3-attempt timer. These helpers keep the
 state in Postgres. A transaction with ``SELECT ... FOR UPDATE`` serialises
-concurrent failures for the same username/IP, so two workers cannot both grant
+concurrent failures for the same username, so two workers cannot both grant
 a fourth attempt.
 """
 
@@ -24,6 +24,15 @@ LOGIN_LOCK_SEC = 60
 STALE_AFTER = dt.timedelta(minutes=10)
 # Keep the table from growing forever. Applied only when a row is touched.
 RETAIN_AFTER = dt.timedelta(days=30)
+
+# IP layer is intentionally much looser than the username layer: shared
+# offices/NAT must not be locked by one person's 3 typos.
+IP_MAX_FAILURES = 25
+IP_WINDOW = dt.timedelta(minutes=15)
+IP_LOCK_SEC = 15 * 60
+IP_ESCALATE_WINDOW = dt.timedelta(hours=24)
+IP_LOCKOUTS_BEFORE_BLOCK = 3
+IP_BLOCK_SEC = 24 * 60 * 60
 
 
 def _now() -> dt.datetime:
@@ -136,8 +145,112 @@ def login_failed(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
 
 
 def login_succeeded(db: Session, keys: tuple[str, ...]) -> None:
-    """Clear both counters after a valid login."""
+    """Clear the username counter after a valid login."""
     db.query(models.LoginAttempt).filter(
         models.LoginAttempt.key.in_(keys)
     ).delete(synchronize_session=False)
     db.commit()
+
+
+def _ensure_ip_row(db: Session, ip: str) -> None:
+    if db.get(models.IpAttempt, ip) is not None:
+        return
+    try:
+        with db.begin_nested():
+            now = _now()
+            db.add(
+                models.IpAttempt(
+                    ip=ip, fail_count=0, window_start=now, last_failure=now
+                )
+            )
+            db.flush()
+    except IntegrityError:
+        pass
+
+
+def ip_login_status(db: Session, ip: str) -> tuple[int, bool]:
+    """Return ``(wait_seconds, long_block)`` for one source IP.
+
+    ``long_block`` is the 24-hour bot block; the caller should return 403.
+    A short 15-minute brute-force lock returns 429 with a countdown.
+    """
+    now = _now()
+    row = db.get(models.IpAttempt, ip)
+    if row is None:
+        return 0, False
+    blocked = _aware(row.blocked_until)
+    if blocked and blocked > now:
+        return int(math.ceil((blocked - now).total_seconds())), True
+    locked = _aware(row.locked_until)
+    if locked and locked > now:
+        return int(math.ceil((locked - now).total_seconds())), False
+    return 0, False
+
+
+def ip_failed(db: Session, ip: str) -> tuple[int, bool]:
+    """Record one failed login for an IP.
+
+    Returns ``(wait_seconds, long_block)``. After 25 failures in 15 minutes
+    the IP is locked for 15 minutes. Three such lockouts in 24 hours escalate
+    to a 24-hour network block. Successful logins do not erase IP abuse state:
+    one valid account must not reset an attacker's spray counter.
+    """
+    now = _now()
+    _ensure_ip_row(db, ip)
+    row = (
+        db.query(models.IpAttempt)
+        .filter(models.IpAttempt.ip == ip)
+        .with_for_update()
+        .one()
+    )
+
+    blocked = _aware(row.blocked_until)
+    if blocked and blocked > now:
+        db.commit()
+        return int(math.ceil((blocked - now).total_seconds())), True
+
+    locked = _aware(row.locked_until)
+    if locked and locked > now:
+        db.commit()
+        return int(math.ceil((locked - now).total_seconds())), False
+
+    # A finished lock, a new day, or an old window starts a fresh count.
+    window_start = _aware(row.window_start)
+    if (
+        locked
+        or not window_start
+        or now - window_start >= IP_WINDOW
+        or now - _aware(row.last_failure) >= IP_WINDOW
+    ):
+        row.fail_count = 0
+        row.window_start = now
+        row.locked_until = None
+
+    row.fail_count = int(row.fail_count or 0) + 1
+    row.last_failure = now
+
+    if row.fail_count >= IP_MAX_FAILURES:
+        row.fail_count = 0
+        row.window_start = now
+        row.locked_until = now + dt.timedelta(seconds=IP_LOCK_SEC)
+
+        lock_window_start = _aware(row.lock_window_start)
+        if not lock_window_start or now - lock_window_start >= IP_ESCALATE_WINDOW:
+            row.lock_count = 0
+            row.lock_window_start = now
+        row.lock_count = int(row.lock_count or 0) + 1
+        if row.lock_count >= IP_LOCKOUTS_BEFORE_BLOCK:
+            row.blocked_until = now + dt.timedelta(seconds=IP_BLOCK_SEC)
+
+    db.query(models.IpAttempt).filter(
+        models.IpAttempt.last_failure < now - RETAIN_AFTER
+    ).delete(synchronize_session=False)
+    db.commit()
+
+    blocked = _aware(row.blocked_until)
+    if blocked and blocked > now:
+        return int(math.ceil((blocked - now).total_seconds())), True
+    locked = _aware(row.locked_until)
+    if locked and locked > now:
+        return int(math.ceil((locked - now).total_seconds())), False
+    return 0, False

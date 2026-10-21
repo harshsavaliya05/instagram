@@ -4,6 +4,7 @@ Run from backend/:  .venv/bin/python -m pytest tests/test_security_units.py
 or without pytest: .venv/bin/python tests/test_security_units.py
 """
 
+import datetime as dt
 import time
 
 from pydantic import ValidationError
@@ -12,7 +13,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.config import Settings
-from app.login_guard import login_failed, login_succeeded, login_wait_seconds
+from app.login_guard import (
+    ip_failed,
+    ip_login_status,
+    login_failed,
+    login_succeeded,
+    login_wait_seconds,
+)
 from app.routers.data import _date, _like
 from app.schemas import (
     MonitorCreate,
@@ -119,18 +126,17 @@ def test_password_strength_policy():
             raise AssertionError(f"accepted weak password {bad!r}")
 
 
-def test_login_lock_persists_and_is_shared_across_ips_and_workers():
+def test_login_lock_persists_across_worker_and_device():
     """SQLite exercises the same transaction code as Postgres.
 
     A brand-new Session represents a restarted process / second worker: the
-    lock must still be there, and a different IP must not clear a username lock.
+    username lock must still be there.
     """
     engine = create_engine("sqlite:///:memory:")
     models.LoginAttempt.__table__.create(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
-    user_key = f"login-user:unit-{time.time()}"
-    keys = ("login-ip:10.0.0.1", user_key)
+    keys = (f"login-user:unit-{time.time()}",)
     try:
         assert login_wait_seconds(db, keys) == 0
         wait, left = login_failed(db, keys)
@@ -143,10 +149,41 @@ def test_login_lock_persists_and_is_shared_across_ips_and_workers():
         db.close()
         db = Session()  # simulated restart / another app worker
         assert login_wait_seconds(db, keys) > 0
-        assert login_wait_seconds(db, ("login-ip:10.0.0.99", user_key)) > 0
 
         login_succeeded(db, keys)
         assert login_wait_seconds(db, keys) == 0
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_ip_locks_after_25_failures_then_blocks_after_three_lockouts():
+    engine = create_engine("sqlite:///:memory:")
+    models.IpAttempt.__table__.create(engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    ip = "203.0.113.77"
+    try:
+        for _ in range(24):
+            wait, blocked = ip_failed(db, ip)
+            assert (wait, blocked) == (0, False)
+        wait, blocked = ip_failed(db, ip)
+        assert wait >= 15 * 60 - 2 and not blocked
+        assert ip_login_status(db, ip)[0] > 0
+
+        # Expire the 15-minute lock twice to reach three lockouts.
+        for _ in range(2):
+            row = db.get(models.IpAttempt, ip)
+            row.locked_until = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)
+            row.window_start = row.locked_until
+            db.commit()
+            for i in range(25):
+                wait, blocked = ip_failed(db, ip)
+                if i < 24:
+                    assert (wait, blocked) == (0, False)
+
+        wait, blocked = ip_login_status(db, ip)
+        assert blocked and wait > 23 * 60 * 60
     finally:
         db.close()
         engine.dispose()

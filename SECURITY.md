@@ -11,13 +11,19 @@ the system is unhackable.
   1 number and 1 special character. Unknown usernames pay the same bcrypt cost
   so timing does not reveal whether an account exists.
 - **Login lockout**: 3 wrong attempts lock that username globally for 60
-  seconds, plus the source IP as a backstop. The username lock is not tied to an
-  IP or device, so using another browser/device does not reset it. State lives
-  in the Postgres `login_attempts` table with `SELECT ... FOR UPDATE`, so a
-  backend restart or a second worker does not clear/inflate the counter. The API
-  returns `429` + `Retry-After`, and the login page disables the form and shows
-  a live countdown (persisted across a reload). A correct password is also
-  refused during the lock.
+  seconds. The lock is not tied to an IP or device, so using another
+  browser/device does not reset it; it also avoids locking every user behind a
+  shared office/NAT IP. State lives in the Postgres `login_attempts` table with
+  `SELECT ... FOR UPDATE`, so a backend restart or a second worker does not
+  clear/inflate the counter. The API returns `429` + `Retry-After`, and the
+  login page disables the form and shows a live countdown (persisted across a
+  reload). A correct password is also refused during the lock.
+- **IP brute-force layer**: 25 failed logins from one IP in 15 minutes →
+  15-minute IP lock (`429` + `Retry-After`, shown as a countdown). Three such
+  lockouts within 24 hours → 24-hour network block (`403`). IP failures are
+  deliberately separate from the 3-attempt account lock so one employee's typos
+  do not lock a shared office/NAT. A successful login does not reset the IP
+  abuse counter.
 - **Revocation**: `users.token_version` is bumped on password reset; every JWT
   minted before the reset is rejected by `current_user`.
 - **Roles**: watchlist, monitor sessions, schedule and team management writes are
@@ -86,8 +92,11 @@ the system is unhackable.
   persistent in Postgres and shared across workers.
 - The username lock is intentionally global, so an attacker who knows a
   username can keep that account locked for 60 seconds at a time (a small
-  denial-of-service trade-off). A successful login clears both username and IP
-  counters.
+  denial-of-service trade-off). A successful login clears the username counter.
+- The 25-failure IP layer protects shared offices from single-user typos, but a
+  sustained attack from the same NAT can still trigger the 15-minute/24-hour
+  network lock for everyone behind it. Keep a manual DB escape hatch:
+  `DELETE FROM ip_attempts WHERE ip = '<address>';`.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level

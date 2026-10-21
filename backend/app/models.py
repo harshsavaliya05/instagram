@@ -152,9 +152,9 @@ class LoginAttempt(Base):
     """Persistent login lock state, shared by every app process.
 
     The old in-memory counters disappeared on restart and were not shared
-    between workers. Rows are keyed by ``login-user:<name>`` and
-    ``login-ip:<address>`` so a username lock follows the account across
-    devices, while the IP row remains a second backstop.
+    between workers. Rows are keyed by ``login-user:<name>`` so a username
+    lock follows the account across devices without locking a shared office
+    IP.
     """
 
     __tablename__ = "login_attempts"
@@ -162,6 +162,36 @@ class LoginAttempt(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     fail_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_failure: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+class IpAttempt(Base):
+    """Per-IP brute-force state, separate from the username lock.
+
+    A shared office must not be locked by one person's 3 typos, so the IP
+    threshold is much higher (25 failures / 15 min). Repeated lockouts in the
+    same day escalate to a 24-hour network block.
+    """
+
+    __tablename__ = "ip_attempts"
+
+    ip: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    window_start: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    locked_until: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    lock_count: Mapped[int] = mapped_column(Integer, default=0)
+    lock_window_start: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    blocked_until: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     last_failure: Mapped[dt.datetime] = mapped_column(

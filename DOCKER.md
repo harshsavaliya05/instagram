@@ -39,13 +39,22 @@ existing password.
 
 ## 3. Verify the lock survives a restart
 
-The 3-wrong-attempt lock is stored in Postgres, not process memory:
+The 3-wrong-attempt username lock is stored in Postgres, not process memory:
 
 ```bash
 # Enter a wrong password 3 times, then:
 docker compose restart backend
 # Logging in with the same username (even a correct password) still returns
 # 429 with the remaining Retry-After seconds.
+```
+
+The IP layer is separate: 25 failed logins in 15 minutes lock that IP for 15
+minutes; three such lockouts in 24 hours block the IP for 24 hours (`403`).
+To clear a false positive manually:
+
+```bash
+docker compose exec db psql -U insta_crm -d insta_crm \
+  -c "DELETE FROM ip_attempts WHERE ip = '203.0.113.10';"
 ```
 
 ## 4. Useful commands

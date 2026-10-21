@@ -4,7 +4,13 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..db import get_db
 from ..deps import current_user, require_roles
-from ..login_guard import login_failed, login_succeeded, login_wait_seconds
+from ..login_guard import (
+    ip_failed,
+    ip_login_status,
+    login_failed,
+    login_succeeded,
+    login_wait_seconds,
+)
 from ..security import (
     audit,
     burn_password_check,
@@ -17,15 +23,64 @@ from ..security import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _raise_login_failure(
+    db: Session,
+    ip: str,
+    username_wait: int,
+    left: int,
+    message: str,
+) -> None:
+    """Record the failed attempt on both layers and raise the right response.
+
+    Order matters: the IP layer can be a 15-minute 429 (with countdown) or a
+    24-hour 403 block. Otherwise the username layer returns its 60-second 429.
+    """
+    ip_wait, ip_blocked = ip_failed(db, ip)
+    if ip_blocked:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Too many failed logins from this network. Access is blocked for now.",
+        )
+    if ip_wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many failed logins from this network. Try again in {ip_wait} seconds.",
+            headers={"Retry-After": str(ip_wait)},
+        )
+    if username_wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many wrong attempts. Try again in {username_wait} seconds.",
+            headers={"Retry-After": str(username_wait)},
+        )
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, message)
+
+
 @router.post("/login", response_model=schemas.TokenOut)
 def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
-    ip = client_ip(request)
     username = body.username.strip().lower()[:64]
+    ip = client_ip(request)[:64]
 
-    # The username key is global (not tied to IP/device): 3 wrong attempts on
-    # one account lock that account for 60 seconds even from another device.
-    # The IP key is a second backstop for username spraying.
-    keys = (f"login-ip:{ip}", f"login-user:{username}")
+    # IP layer: 25 failures / 15 min -> 15-min lock; three lockouts in 24 h
+    # -> 24-hour network block. It is deliberately looser than the username
+    # lock so a shared office is not locked by one person's typos.
+    ip_wait, ip_blocked = ip_login_status(db, ip)
+    if ip_blocked:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Too many failed logins from this network. Access is blocked for now.",
+        )
+    if ip_wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many failed logins from this network. Try again in {ip_wait} seconds.",
+            headers={"Retry-After": str(ip_wait)},
+        )
+
+    # Username key is global (not tied to IP/device): 3 wrong attempts lock
+    # that account for 60 seconds even from another device. Do NOT put the IP
+    # in this key: that would turn one person's typos into an office-wide lock.
+    keys = (f"login-user:{username}",)
     wait = login_wait_seconds(db, keys)
     if wait:
         raise HTTPException(
@@ -39,36 +94,30 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
         # Same work as a real wrong-password check, so response timing does not
         # tell an attacker whether the username exists.
         burn_password_check(body.password)
-        wait, left = login_failed(db, keys)
-        if wait:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                f"Too many wrong attempts. Try again in {wait} seconds.",
-                headers={"Retry-After": str(wait)},
-            )
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            f"Wrong username or password. {left} {'attempt' if left == 1 else 'attempts'} left.",
+        username_wait, left = login_failed(db, keys)
+        _raise_login_failure(
+            db,
+            ip,
+            username_wait,
+            left,
+            f"Wrong username or password. {left} "
+            f"{'attempt' if left == 1 else 'attempts'} left.",
         )
 
     valid = verify_password(body.password, user.password_hash)
     if not user.active or not valid:
-        wait, left = login_failed(db, keys)
-        if wait:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                f"Too many wrong attempts. Try again in {wait} seconds.",
-                headers={"Retry-After": str(wait)},
-            )
+        username_wait, left = login_failed(db, keys)
         if user.active:
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED,
-                f"Wrong password. {left} {'attempt' if left == 1 else 'attempts'} left.",
+            message = (
+                f"Wrong password. {left} "
+                f"{'attempt' if left == 1 else 'attempts'} left."
             )
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            f"Wrong username or password. {left} {'attempt' if left == 1 else 'attempts'} left.",
-        )
+        else:
+            message = (
+                f"Wrong username or password. {left} "
+                f"{'attempt' if left == 1 else 'attempts'} left."
+            )
+        _raise_login_failure(db, ip, username_wait, left, message)
 
     login_succeeded(db, keys)
     return schemas.TokenOut(
