@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     MAX_BODY_BYTES: int = 1_000_000
     RATE_LIMIT_PER_MINUTE: int = 240
     RATE_LIMIT_WRITES_PER_MINUTE: int = 30
+    # Local dev creates/backfills tables on startup. The Docker production
+    # stack runs the separate `migrate` service as the schema owner instead,
+    # then the API connects with a DML-only role (AUTO_SCHEMA=false).
+    AUTO_SCHEMA: bool = True
     MEDIA_URL_TTL_SEC: int = 43_200  # 12 h signed media links
     MAX_TARGETS: int = 200
 

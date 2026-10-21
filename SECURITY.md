@@ -27,6 +27,17 @@ the system is unhackable.
   do not lock a shared office/NAT. A successful login does not reset the IP
   abuse counter. IPv6 addresses are keyed by /64, so privacy-address rotation
   inside one subscriber network does not reset the counter.
+- **DB least privilege**: the Docker API connects as `insta_app`, a DML-only
+  role with no table ownership/DDL. It has no `DELETE` or `TRUNCATE` on
+  `login_attempts` / `ip_attempts`, so an API compromise or SQL-injection bug
+  cannot wipe the lock rows. A separate one-shot `insta_migrator` role owns the
+  schema and runs migrations/seeding; the API never receives its password.
+- **Lock audit**: triggers on `login_attempts` / `ip_attempts` append every
+  insert/update/delete to `security_audit` with the DB session actor. The API
+  role has no direct access to that table, so it cannot rewrite history from a
+  query bug. The table is in the same Postgres instance, so a DB admin can
+  still tamper with it; ship/export it to an external append-only store if you
+  need tamper evidence against DB-admin compromise.
 - **Revocation**: `users.token_version` is bumped on password reset; every JWT
   minted before the reset is rejected by `current_user`.
 - **Roles**: watchlist, monitor sessions, schedule and team management writes are
@@ -73,12 +84,13 @@ the system is unhackable.
    URLs. Never commit `.env`, `.sessions`, `.login-profiles` or media.
 6. Run a single API worker (the general rate limiter is in-process) or move that
    limiter to Redis before scaling out. The login lock is DB-backed already.
-7. Back up Postgres before schema changes. `ensure_schema` performs additive
-   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` only; `login_attempts` is created
-   by `create_all` on startup.
+7. Back up Postgres before schema changes. Docker runs the schema/seed job as
+   `insta_migrator`; the API runs with `AUTO_SCHEMA=false` as `insta_app`.
+   Local development may keep `AUTO_SCHEMA=true`.
 8. Keep `/docs` disabled in production (automatic when `APP_ENV=production`).
 9. Use `docker compose` from `DOCKER.md`: only nginx is published; Postgres and
-   the API stay on the private network, and the backend runs as non-root.
+   the API stay on the private network, and the backend runs as non-root with
+   `cap_drop: ALL`.
 10. Review the Instagram automation against Instagram's Terms of Use and local
     law. This app automates a logged-in account and is inherently policy-risky.
 
@@ -98,15 +110,20 @@ the system is unhackable.
   denial-of-service trade-off). A successful login clears the username counter.
 - The 25-failure IP layer protects shared offices from single-user typos, but a
   sustained attack from the same NAT can still trigger the 15-minute/24-hour
-  network lock for everyone behind it. Keep a manual DB escape hatch:
-  `DELETE FROM ip_attempts WHERE ip = '<address>';`.
+  network lock for everyone behind it. Keep a manual admin escape hatch:
+  `DELETE FROM ip_attempts WHERE ip = '<address>';` (run as the admin or
+  migrator role; the API role cannot do this).
 - This is rate limiting, not bot-proofing. There is no CAPTCHA/MFA, and a
   distributed botnet with many IPv4/IPv6 networks can still make attempts at the
   per-account ceiling. Strong unique passwords and HTTPS are still essential.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level
-  roles separate staff capabilities. A least-privilege DB role would require
-  moving the additive schema bootstrap out of application startup.
+  roles separate staff capabilities. The API role cannot DELETE lock rows, but
+  it can still UPDATE them as part of a login attempt (that is required for the
+  lock to work). A DB admin or the migrator role can clear/modify them, and the
+  lock-audit table is in the same database. Treat full DB/server access as a
+  compromise and use an external access layer (Tailscale/Cloudflare Access) if
+  that threat matters.
 - Logs can contain signed media paths (not file contents). Keep log access
   restricted and rotate them.

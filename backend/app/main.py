@@ -30,7 +30,9 @@ async def lifespan(app: FastAPI):
 
     current_default_thread_limiter().total_tokens = 24
 
-    ensure_schema()
+    settings.validate_production()
+    if settings.AUTO_SCHEMA:
+        ensure_schema()
     from .scraper import worker
 
     await worker.start()

@@ -18,6 +18,72 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # One-shot: create the schema-owner and API roles, move existing tables to
+  # the owner, and install the lock-audit table/function. Idempotent on an
+  # existing db_data volume.
+  db-setup:
+    image: postgres:16-alpine
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-insta_crm}
+      POSTGRES_USER: ${POSTGRES_USER:-insta_crm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      PGHOST: db
+    volumes:
+      - ./deploy/db-setup.sh:/db-setup.sh:ro
+    entrypoint: ["/bin/sh", "/db-setup.sh"]
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: schema + seed as the owner. The API container never gets this
+  # credential.
+  migrate:
+    build:
+      context: ./backend
+    restart: "no"
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-insta_crm}
+      DB_USER: insta_migrator
+      DB_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a strong ADMIN_PASSWORD in .env}
+      APP_ENV: production
+      DEBUG: "false"
+      AUTO_SCHEMA: "true"
+    entrypoint: ["python", "-m", "app.seed"]
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: grants + lock triggers after the tables exist.
+  db-finalize:
+    image: postgres:16-alpine
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-insta_crm}
+      PGUSER: insta_migrator
+      PGPASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+    volumes:
+      - ./deploy/db-finalize.sql:/db-finalize.sql:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - exec psql -v ON_ERROR_STOP=1 -f /db-finalize.sql
+    security_opt:
+      - no-new-privileges:true
+
   backend:
     build:
       context: ./backend
@@ -25,16 +91,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-finalize:
+        condition: service_completed_successfully
     environment:
       DB_HOST: db
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-insta_crm}
-      DB_USER: ${POSTGRES_USER:-insta_crm}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_USER: insta_app
+      DB_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of 32+ chars in .env}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a strong ADMIN_PASSWORD in .env}
       APP_ENV: production
       DEBUG: "false"
+      AUTO_SCHEMA: "false"
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       TRUST_PROXY: "true"
@@ -52,6 +120,9 @@ services:
       start_period: 30s
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
     stop_grace_period: 30s
 
   frontend:
@@ -73,6 +144,8 @@ services:
       retries: 5
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
 
 volumes:
   db_data:

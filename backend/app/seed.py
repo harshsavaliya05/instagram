@@ -9,11 +9,13 @@ code is a password every reader has.
 
 import secrets
 
-from .db import Base, SessionLocal, engine
+from .db import SessionLocal, ensure_schema
 from .models import Setting, User
 from .security import hash_password
 
-Base.metadata.create_all(bind=engine)
+# The migration/seed container runs as the schema owner, so it must create and
+# backfill tables here. The API itself runs as a DML-only role in production.
+ensure_schema()
 db = SessionLocal()
 
 if not db.query(User).filter_by(username="harsh").first():

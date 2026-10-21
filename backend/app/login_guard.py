@@ -22,9 +22,6 @@ LOGIN_LOCK_SEC = 60
 # Ignore abandoned counters after this long, so a typo months ago does not
 # count towards today's lock.
 STALE_AFTER = dt.timedelta(minutes=10)
-# Keep the table from growing forever. Applied only when a row is touched.
-RETAIN_AFTER = dt.timedelta(days=30)
-
 # IP layer is intentionally much looser than the username layer: shared
 # offices/NAT must not be locked by one person's 3 typos.
 IP_MAX_FAILURES = 25
@@ -168,20 +165,30 @@ def login_failed(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
         row.fail_count = count
         counts.append(count)
 
-    db.query(models.LoginAttempt).filter(
-        models.LoginAttempt.last_failure < now - RETAIN_AFTER
-    ).delete(synchronize_session=False)
-
+    # No DELETE here: the production app role deliberately lacks DELETE on
+    # this table. Rows are bounded by one-per-username and stale counters are
+    # reset by login_start(), so housekeeping does not need a delete either.
     db.commit()
     left = max(0, LOGIN_MAX_FAILURES - max(counts)) if counts else LOGIN_MAX_FAILURES
     return wait, left
 
 
 def login_succeeded(db: Session, keys: tuple[str, ...]) -> None:
-    """Clear the username counter after a valid login."""
+    """Clear the username counter after a valid login.
+
+    Reset in place rather than DELETE: the Docker app role has no DELETE
+    privilege on login_attempts (a compromised API cannot wipe lock rows).
+    """
     db.query(models.LoginAttempt).filter(
         models.LoginAttempt.key.in_(keys)
-    ).delete(synchronize_session=False)
+    ).update(
+        {
+            models.LoginAttempt.fail_count: 0,
+            models.LoginAttempt.locked_until: None,
+            models.LoginAttempt.last_failure: _now(),
+        },
+        synchronize_session=False,
+    )
     db.commit()
 
 
@@ -275,9 +282,8 @@ def ip_failed(db: Session, ip: str) -> tuple[int, bool]:
         if row.lock_count >= IP_LOCKOUTS_BEFORE_BLOCK:
             row.blocked_until = now + dt.timedelta(seconds=IP_BLOCK_SEC)
 
-    db.query(models.IpAttempt).filter(
-        models.IpAttempt.last_failure < now - RETAIN_AFTER
-    ).delete(synchronize_session=False)
+    # Same as login_attempts: no DELETE privilege for the API role. A row per
+    # source network is bounded and stale windows are reset in place.
     db.commit()
 
     blocked = _aware(row.blocked_until)
