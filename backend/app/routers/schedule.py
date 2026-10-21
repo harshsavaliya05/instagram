@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..db import get_db
 from ..deps import current_user, require_roles
+from ..security import audit, client_ip
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
 staff = require_roles("super_admin", "manager")
@@ -53,7 +54,8 @@ def schedule_status(db: Session = Depends(get_db), _: models.User = Depends(curr
 
 @router.post("/toggle")
 def toggle_scraping(
-    _: models.User = Depends(staff),
+    request: Request,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     from ..scraper.scheduler import STATUS
@@ -70,6 +72,11 @@ def toggle_scraping(
     STATUS.running = not new_paused
     msg = "Scraping stopped by admin." if new_paused else "Scraping resumed by admin."
     db.add(models.AppLog(tone="warn" if new_paused else "ok", message=msg))
+    audit(
+        db, me.username,
+        "stopped scraping" if new_paused else "resumed scraping",
+        ip=client_ip(request),
+    )
     db.commit()
     return {"ok": True, "paused": new_paused, "running": not new_paused}
 
@@ -77,7 +84,8 @@ def toggle_scraping(
 @router.put("")
 def save_schedule(
     body: schemas.ScheduleIn,
-    _: models.User = Depends(staff),
+    request: Request,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     for key, value in body.model_dump().items():
@@ -88,5 +96,6 @@ def save_schedule(
             db.add(models.Setting(key=key, value=str(value)))
     db.commit()
     db.add(models.AppLog(tone="ok", message="Schedule updated by admin."))
+    audit(db, me.username, "updated scraping schedule", ip=client_ip(request))
     db.commit()
     return {"ok": True}

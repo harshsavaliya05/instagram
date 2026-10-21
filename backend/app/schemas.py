@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Role = Literal["super_admin", "manager", "employee"]
 USERNAME_RE = re.compile(r"^[a-z0-9_.]{1,64}$")
@@ -44,6 +44,13 @@ class UserCreate(BaseModel):
 class PasswordReset(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Password cannot be blank.")
+        return v
+
 
 class TargetCreate(BaseModel):
     username: str
@@ -76,6 +83,13 @@ class MonitorCreate(BaseModel):
     login_user: str = Field(min_length=1, max_length=128)
     login_pass: str = Field(min_length=1, max_length=256)
 
+    @field_validator("name")
+    @classmethod
+    def safe_name(cls, v: str) -> str:
+        if not re.match(r"^[A-Za-z0-9 _.-]{1,64}$", v.strip()):
+            raise ValueError("Session name may contain letters, numbers, space, dot, dash and underscore.")
+        return v.strip()
+
 
 class WebLoginIn(BaseModel):
     """Website-driven login. Password is used once, never stored."""
@@ -95,11 +109,33 @@ class MonitorOut(BaseModel):
     targets: list[str] = []
 
 
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
 class ScheduleIn(BaseModel):
     day_interval: int = Field(ge=5, le=720)
     night_interval: int = Field(ge=5, le=720)
     gap_min: int = Field(ge=0, le=120)
     gap_max: int = Field(ge=0, le=120)
     fixed_times: str = Field(default="", max_length=256)
-    day_start: str = Field(default="07:00", pattern=r"^\d{2}:\d{2}$")
-    night_start: str = Field(default="23:00", pattern=r"^\d{2}:\d{2}$")
+    day_start: str = Field(default="07:00", pattern=_HHMM)
+    night_start: str = Field(default="23:00", pattern=_HHMM)
+
+    @field_validator("fixed_times")
+    @classmethod
+    def valid_fixed_times(cls, v: str) -> str:
+        items = [t.strip() for t in v.split(",") if t.strip()]
+        if len(items) > 48:
+            raise ValueError("Too many fixed times.")
+        for t in items:
+            if not re.match(_HHMM, t):
+                raise ValueError(f"Fixed time {t!r} must look like 14:30.")
+        return ",".join(items)
+
+    @model_validator(mode="after")
+    def ordered_gap(self):
+        # The scheduler swaps these too, but rejecting the typo at the edge
+        # keeps stored settings honest and avoids surprising live changes.
+        if self.gap_max < self.gap_min:
+            raise ValueError("gap_max must be greater than or equal to gap_min.")
+        return self

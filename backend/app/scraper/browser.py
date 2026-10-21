@@ -13,6 +13,10 @@ HEADLESS = os.environ.get("SCRAPER_HEADLESS", "1") != "0"
 
 SESSIONS_DIR = Path(__file__).resolve().parent.parent.parent / ".sessions"
 SESSIONS_DIR.mkdir(exist_ok=True)
+try:
+    SESSIONS_DIR.chmod(0o700)  # cookies are inside; owner-only directory
+except OSError:
+    pass
 
 
 def has_valid_session(monitor_name: str) -> bool:
@@ -42,6 +46,10 @@ def has_valid_session(monitor_name: str) -> bool:
 # returning to log in. Used by the website login only, never the pool.
 LOGIN_PROFILE_DIR = Path(__file__).resolve().parent.parent.parent / ".login-profiles"
 LOGIN_PROFILE_DIR.mkdir(exist_ok=True)
+try:
+    LOGIN_PROFILE_DIR.chmod(0o700)  # browser profiles hold auth material
+except OSError:
+    pass
 
 # Real-looking desktop fingerprint. Rotated per monitor so all 10
 # sessions don't look identical.

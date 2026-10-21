@@ -2626,13 +2626,20 @@ DHASH_SAME_MAX = 2  # hamming distance: same photo, different size/encode
 
 
 async def _avatar_bytes(ctx, url: str) -> bytes:
-    if not url or not url.startswith("https://") or ctx is None:
+    if not url or ctx is None:
+        return b""
+    from .media_store import MAX_FILE_BYTES, is_safe_remote_url, public_get
+
+    if not await asyncio.to_thread(is_safe_remote_url, url):
         return b""
     try:
-        resp = await ctx.request.get(url, timeout=20000)
-        if resp.status != 200:
+        resp = await public_get(ctx.request, url)
+        if resp is None or resp.status != 200:
             return b""
-        return (await resp.body()) or b""
+        body = await resp.body()
+        if not body or len(body) > MAX_FILE_BYTES:
+            return b""
+        return body
     except Exception:
         return b""
 

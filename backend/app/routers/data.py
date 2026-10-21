@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..db import get_db
 from ..deps import current_user, scraping_paused
+from ..security import signed_media_url
 
 router = APIRouter(tags=["data"])
 
@@ -60,6 +61,7 @@ def activity(
     db: Session = Depends(get_db),
 ):
     account = _text(account.strip().lower(), "account")
+    type = _text(type, "type", max_len=32)
     q = db.query(models.Detection).filter(models.Detection.type.notin_(_NOT_A_DETECTION))
     if account:
         q = q.filter(models.Detection.account.ilike(f"%{_like(account)}%", escape="\\"))
@@ -99,7 +101,7 @@ def activity(
     return [
         {
             "id": r.id, "account": r.account, "type": r.type, "detail": r.detail,
-            "caption": r.caption, "link": r.link, "media_url": r.media_url,
+            "caption": r.caption, "link": r.link, "media_url": signed_media_url(r.media_url),
             "person": r.person, "oldText": r.old_text, "newText": r.new_text,
             "date": r.detected_at.date().isoformat(),
             "detected": r.detected_at.isoformat(),

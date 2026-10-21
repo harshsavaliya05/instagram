@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
+from ..config import settings
 from ..db import get_db
 from ..deps import current_user, require_roles
+from ..security import audit, client_ip, signed_media_url
 
 router = APIRouter(prefix="/targets", tags=["targets"])
 # Writes are super_admin-only. Managers and employees are view-only.
 staff = require_roles("super_admin")
+UsernamePath = Path(..., min_length=1, max_length=64, pattern=r"^[a-z0-9_.]+$")
 
 
 def to_out(t: models.Target, monitor: str = "") -> schemas.TargetOut:
@@ -19,7 +22,7 @@ def to_out(t: models.Target, monitor: str = "") -> schemas.TargetOut:
         followers=t.followers,
         following=t.following,
         bio=t.bio,
-        avatar_url=t.avatar_url,
+        avatar_url=signed_media_url(t.avatar_url),
         monitor=monitor or t.monitor,
         last_check=t.last_check,
         last_activity=t.last_activity,
@@ -92,14 +95,19 @@ def list_targets(_: models.User = Depends(current_user), db: Session = Depends(g
 @router.post("", response_model=schemas.TargetOut, status_code=201)
 def add_target(
     body: schemas.TargetCreate,
-    _: models.User = Depends(staff),
+    request: Request,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     clean = body.username.strip().lower()
     if db.query(models.Target).filter_by(username=clean).first():
         raise HTTPException(409, "This username is already monitored.")
+    if db.query(models.Target).count() >= settings.MAX_TARGETS:
+        raise HTTPException(409, f"Target limit reached ({settings.MAX_TARGETS}).")
     t = models.Target(username=clean, last_activity="First check scheduled")
     db.add(t)
+    db.flush()
+    audit(db, me.username, "added target", target=clean, ip=client_ip(request))
     db.commit()
     db.refresh(t)
     mon = auto_assign_monitor(db, t.id)
@@ -108,9 +116,10 @@ def add_target(
 
 @router.patch("/{username}", response_model=schemas.TargetOut)
 def rename_target(
-    username: str,
     body: schemas.TargetRename,
-    _: models.User = Depends(staff),
+    request: Request,
+    username: str = UsernamePath,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     t = db.query(models.Target).filter_by(username=username.lower()).first()
@@ -118,8 +127,10 @@ def rename_target(
         raise HTTPException(404, "Target not found.")
     if body.username != t.username and db.query(models.Target).filter_by(username=body.username).first():
         raise HTTPException(409, "This username is already monitored.")
+    old = t.username
     t.username = body.username
     t.last_activity = "Renamed by admin"
+    audit(db, me.username, "renamed target", target=f"{old} -> {body.username}", ip=client_ip(request))
     db.commit()
     db.refresh(t)
     return to_out(t)
@@ -127,14 +138,16 @@ def rename_target(
 
 @router.delete("/{username}")
 def remove_target(
-    username: str,
-    _: models.User = Depends(staff),
+    request: Request,
+    username: str = UsernamePath,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     t = db.query(models.Target).filter_by(username=username.lower()).first()
     if t is None:
         raise HTTPException(404, "Target not found.")
     db.query(models.MonitorTarget).filter_by(target_id=t.id).delete()
+    audit(db, me.username, "removed target", target=t.username, ip=client_ip(request))
     db.delete(t)
     db.commit()
     return {"ok": True}

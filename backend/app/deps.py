@@ -22,6 +22,10 @@ def current_user(
     user = db.query(models.User).filter_by(username=payload["sub"]).first()
     if user is None or not user.active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account disabled.")
+    # Password reset / forced sign-out bumps token_version, which invalidates
+    # every JWT minted before it (stateless logout without a token table).
+    if int(payload.get("ver", 0)) != int(user.token_version or 0):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired. Sign in again.")
     request.state.user = user
     return user
 

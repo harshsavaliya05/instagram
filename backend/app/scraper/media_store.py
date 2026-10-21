@@ -12,9 +12,12 @@ Safety rules:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
+import socket
 import time
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import APIRequestContext
 
@@ -32,6 +35,56 @@ _size_cache: tuple[float, int] = (0.0, 0)  # (monotonic_ts, bytes)
 _size_lock = asyncio.Lock()
 
 SAFE_PK = re.compile(r"^[0-9A-Za-z_]+$")
+
+# SSRF guard: only public HTTPS hosts owned by the platform. A compromised or
+# manipulated API response must never make the server fetch localhost, the LAN
+# or a cloud metadata endpoint.
+ALLOWED_MEDIA_SUFFIXES = (
+    "instagram.com",
+    "cdninstagram.com",
+    "fbcdn.net",
+    "facebook.com",
+)
+_host_cache: dict[str, tuple[float, bool]] = {}
+HOST_CACHE_SEC = 600.0
+
+
+def is_safe_remote_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname:
+            return False
+        if parts.port not in (None, 443):
+            return False
+        host = parts.hostname.lower().rstrip(".")
+        if not any(host == s or host.endswith("." + s) for s in ALLOWED_MEDIA_SUFFIXES):
+            return False
+        now = time.monotonic()
+        cached = _host_cache.get(host)
+        if cached and now - cached[0] < HOST_CACHE_SEC:
+            return cached[1]
+        try:
+            infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        except OSError:
+            _host_cache[host] = (now, False)
+            return False
+        safe = True
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_reserved
+                or ip.is_multicast
+                or ip.is_unspecified
+            ):
+                safe = False
+                break
+        _host_cache[host] = (now, safe)
+        return safe
+    except Exception:
+        return False
 EXT_BY_TYPE = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -141,15 +194,34 @@ def _note_write(nbytes: int) -> None:
     _size_cache = (stamp, total + nbytes)
 
 
+async def public_get(req: APIRequestContext, source_url: str, timeout: int = 20000):
+    """GET with redirects followed manually, every hop re-checked by the SSRF guard."""
+    current = source_url
+    for _ in range(4):
+        if not await asyncio.to_thread(is_safe_remote_url, current):
+            return None
+        resp = await req.get(current, timeout=timeout, max_redirects=0)
+        if resp.status in (301, 302, 303, 307, 308):
+            location = resp.headers.get("location") or ""
+            if not location:
+                return None
+            current = urljoin(current, location)
+            continue
+        return resp
+    return None
+
+
 async def save_image(req: APIRequestContext, source_url: str, media_pk: str) -> str:
     """Returns relative filename (e.g. '123_456.jpg') or '' when skipped."""
-    if not source_url.startswith("https://") or not SAFE_PK.match(media_pk or ""):
+    if not SAFE_PK.match(media_pk or ""):
+        return ""
+    if not await asyncio.to_thread(is_safe_remote_url, source_url):
         return ""
     if dir_size() >= MAX_DIR_BYTES:
         return ""
     try:
-        resp = await req.get(source_url, timeout=20000)
-        if resp.status != 200:
+        resp = await public_get(req, source_url)
+        if resp is None or resp.status != 200:
             return ""
         ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
         ext = EXT_BY_TYPE.get(ctype)

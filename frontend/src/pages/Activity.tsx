@@ -6,7 +6,7 @@ import { useTheme } from "../theme";
 import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { api, ApiError } from "../api";
-import { cn } from "../lib/utils";
+import { cn, safeHref } from "../lib/utils";
 import { useViewportWidth } from "../lib/useViewport";
 import { useDialog } from "../components/useDialog";
 
@@ -513,9 +513,9 @@ export function Activity() {
                 </div>
               ) : selected.type === "Following change" && selected.person ? (
                 <a
-                  href={selected.link}
+                  href={safeHref(selected.link)}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer noopener"
                   className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 hover:border-ring"
                 >
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted text-[20px] font-bold text-foreground">
@@ -654,14 +654,16 @@ export function Activity() {
             <p className="mt-5 text-[14px] leading-relaxed">{selected.caption}</p>
             <p className="mt-2 text-[13px] text-muted-foreground">{selected.detail}</p>
 
-            <a
-              href={selected.link}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-5 flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
-            >
-              <ExternalLink size={15} /> Open on Instagram
-            </a>
+            {safeHref(selected.link) && (
+              <a
+                href={safeHref(selected.link)}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="mt-5 flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
+              >
+                <ExternalLink size={15} /> Open on Instagram
+              </a>
+            )}
             {selected.link && (
               <p className="mt-3 text-center text-[12px] text-muted-foreground">
                 {selected.link.includes("/p/") || selected.link.includes("/reel/")

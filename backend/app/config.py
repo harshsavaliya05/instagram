@@ -17,6 +17,22 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 720
     CORS_ORIGINS: str = "http://localhost:3000"
 
+    # "production" turns off API docs, enables HSTS behind HTTPS and refuses
+    # wildcard CORS. Keep the default development-friendly.
+    APP_ENV: str = "development"
+    DEBUG: bool = False
+    # Optional comma list, e.g. "localhost,127.0.0.1,*.hf.space". Empty keeps
+    # the old permissive host behaviour for existing deployments.
+    ALLOWED_HOSTS: str = ""
+    # Set only when a reverse proxy you control overwrites X-Forwarded-For.
+    TRUST_PROXY: bool = False
+
+    MAX_BODY_BYTES: int = 1_000_000
+    RATE_LIMIT_PER_MINUTE: int = 240
+    RATE_LIMIT_WRITES_PER_MINUTE: int = 30
+    MEDIA_URL_TTL_SEC: int = 43_200  # 12 h signed media links
+    MAX_TARGETS: int = 200
+
     @property
     def jwt_secret(self) -> str:
         """A real secret, stable across restarts.
@@ -57,7 +73,19 @@ class Settings(BaseSettings):
 
     @property
     def cors_list(self) -> list[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        if self.is_production and "*" in origins:
+            # Credentials + wildcard is both invalid and dangerous. Fail closed.
+            raise RuntimeError("CORS_ORIGINS must list explicit origins in production.")
+        return origins
+
+    @property
+    def hosts_list(self) -> list[str]:
+        return [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() in ("production", "prod")
 
     class Config:
         env_file = ".env"

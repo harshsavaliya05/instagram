@@ -1,0 +1,75 @@
+# Security notes
+
+This app is a single-tenant internal dashboard (FastAPI + Postgres + React).
+Controls below are enforced in code. They reduce risk; they are not a claim that
+the system is unhackable.
+
+## Enforced
+
+- **Auth**: bcrypt passwords, HS256 JWTs with `exp`/`sub`/`ver`, Bearer only.
+  Login is throttled per IP and per username, and unknown usernames pay the same
+  bcrypt cost so timing does not reveal whether an account exists.
+- **Revocation**: `users.token_version` is bumped on password reset; every JWT
+  minted before the reset is rejected by `current_user`.
+- **Roles**: watchlist, monitor sessions, schedule and team management writes are
+  super-admin only (schedule also allows managers); reads require a valid user.
+- **Private media**: `/media/<file>` is no longer a public static mount. The API
+  returns short-lived HMAC-signed URLs (`e` + `s`); bare, tampered, expired and
+  path-traversal requests are rejected. This includes login screenshots.
+- **Rate/size limits**: per-IP request and write limits, request-body cap, plus
+  the stricter login/weblogin throttles.
+- **SSRF**: remote image/avatar fetches only allow public HTTPS hosts under
+  `instagram.com`, `cdninstagram.com`, `fbcdn.net`, `facebook.com`. Every
+  redirect hop is re-checked; loopback, private, link-local and metadata
+  addresses are refused. Response size is capped and media is re-encoded.
+- **Headers**: `nosniff`, `DENY` framing, no-referrer, Permissions-Policy, COOP,
+  API CSP `default-src 'none'`, `no-store` on API responses. Production adds HSTS
+  when the request is HTTPS. The static frontend ships a Cloudflare `_headers`
+  CSP/HSTS policy.
+- **Input validation**: usernames, monitor names, schedule times/gaps, passwords
+  and query filters are validated server-side. Validation errors never echo the
+  submitted value, so passwords cannot bounce back in a response or log.
+- **Audit trail**: team, target, session, schedule and scraping start/stop actions
+  write an `AppLog` line with actor, action, target and source IP. Passwords,
+  cookies, tokens and session material are never logged.
+- **At rest**: backend `.env` is 0600; `.sessions` and `.login-profiles` are 0700
+  with 0600 files. Media files are 0600. Secrets and these directories are
+  gitignored.
+- **Frontend**: React escapes rendered text; scraped URLs pass through
+  `safeHref()` so only `http(s)` can become a link.
+
+## Production checklist
+
+1. Set `APP_ENV=production`, `DEBUG=false`, and explicit `CORS_ORIGINS`.
+2. Set `ALLOWED_HOSTS` to the real hostnames.
+3. Set `TRUST_PROXY=true` **only** behind a proxy you control that overwrites
+   `X-Forwarded-For` / `X-Forwarded-Proto`; enforce HTTPS at that proxy.
+4. Generate a long random `JWT_SECRET`; changing it invalidates all tokens and
+   media links. Rotate it if it was ever exposed.
+5. Rotate the Instagram/HF/DB credentials that have appeared in deploy files or
+   URLs. Never commit `.env`, `.sessions`, `.login-profiles` or media.
+6. Run a single API worker (the rate limiter is in-process) or move limits to
+   Redis before scaling out.
+7. Back up Postgres before schema changes. `ensure_schema` performs additive
+   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` only.
+8. Keep `/docs` disabled in production (automatic when `APP_ENV=production`).
+9. Review the Instagram automation against Instagram's Terms of Use and local
+   law. This app automates a logged-in account and is inherently policy-risky.
+
+## Known limitations
+
+- Browser session cookies are protected by filesystem permissions, not encrypted
+  at rest (no `cryptography` dependency installed). Full-disk encryption or a
+  secrets manager is recommended for the host.
+- JWTs live in `localStorage`. CSP, React escaping and `safeHref` reduce XSS
+  impact, but a successful same-origin XSS could still read the token. A
+  same-site HttpOnly cookie + CSRF token would be stronger; it is a larger change.
+- Rate limits are per process and in memory; restarting clears them and multiple
+  workers do not share counters.
+- `xlsx` has an unfixed upstream advisory. This app only writes exports and never
+  parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
+- The app is single-tenant by design. Postgres RLS is not used; application-level
+  roles separate staff capabilities. A least-privilege DB role would require
+  moving the additive schema bootstrap out of application startup.
+- Logs can contain signed media paths (not file contents). Keep log access
+  restricted and rotate them.

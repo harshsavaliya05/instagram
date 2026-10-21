@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..db import get_db
 from ..deps import current_user, require_roles
+from ..security import audit, client_ip, signed_media_url
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 # Writes are super_admin-only. Managers and employees are view-only.
 staff = require_roles("super_admin")
+MonitorPath = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9 _.-]+$")
 
 
 def targets_of(db: Session, monitor_id: int) -> list[str]:
@@ -50,7 +52,8 @@ def list_sessions(_: models.User = Depends(current_user), db: Session = Depends(
 @router.post("", response_model=schemas.MonitorOut, status_code=201)
 def add_session(
     body: schemas.MonitorCreate,
-    _: models.User = Depends(staff),
+    request: Request,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     if db.query(models.Monitor).filter_by(name=body.name.strip()).first():
@@ -59,6 +62,7 @@ def add_session(
         name=body.name.strip(), login_user=body.login_user.strip(), status="Unverified",
     )
     db.add(m)
+    audit(db, me.username, "created monitor session", target=m.name, ip=client_ip(request))
     db.commit()
     db.refresh(m)
     # NOTE: login_pass is verified on first scheduled check, never stored.
@@ -70,9 +74,10 @@ def add_session(
 
 @router.patch("/{name}/replace")
 def replace_session(
-    name: str,
     body: schemas.MonitorCreate,
-    _: models.User = Depends(staff),
+    request: Request,
+    name: str = MonitorPath,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     m = db.query(models.Monitor).filter_by(name=name).first()
@@ -81,16 +86,17 @@ def replace_session(
     m.login_user = body.login_user.strip()
     m.status = "Unverified"
     m.last_check = "never checked"
+    audit(db, me.username, "replaced monitor session", target=m.name, ip=client_ip(request))
     db.commit()
     return {"ok": True, "status": "Unverified"}
 
 
 @router.post("/{name}/weblogin")
 def weblogin(
-    name: str,
     body: schemas.WebLoginIn,
     request: Request,
-    _: models.User = Depends(staff),
+    name: str = MonitorPath,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     """Log a monitor into Instagram from the website. Password is used
@@ -102,7 +108,7 @@ def weblogin(
     m = db.query(models.Monitor).filter_by(name=name).first()
     if m is None:
         raise HTTPException(404, "Session not found.")
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     key = f"weblogin:{ip}"
     if not throttle_ok(key):
         raise HTTPException(429, "Too many login attempts. Wait 10 minutes.")
@@ -126,13 +132,16 @@ def weblogin(
         m.status = "Unverified"  # next scheduled check verifies -> Live
         m.last_check = datetime.now(IST).strftime("%d %b %H:%M")
         checker._backoff_until.pop(name, None)  # fresh session, no old penalty
+        audit(db, me.username, "logged in monitor session", target=name, ip=ip)
         db.commit()
+    if result.get("shot"):
+        result["shot"] = signed_media_url(result["shot"])
     return result
 
 
 @router.get("/{name}/weblogin-shot")
 def weblogin_shot(
-    name: str,
+    name: str = MonitorPath,
     _: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
@@ -146,13 +155,17 @@ def weblogin_shot(
     m = db.query(models.Monitor).filter_by(name=name).first()
     if m is None:
         raise HTTPException(404, "Session not found.")
-    return WL.live_shot(name)
+    result = WL.live_shot(name)
+    if result.get("shot"):
+        result["shot"] = signed_media_url(result["shot"])
+    return result
 
 
 @router.post("/{name}/weblogin-grab")
 def weblogin_grab(
-    name: str,
-    _: models.User = Depends(staff),
+    request: Request,
+    name: str = MonitorPath,
+    me: models.User = Depends(staff),
     db: Session = Depends(get_db),
 ):
     """Pick up the parked browser's session if the admin already finished
@@ -171,5 +184,8 @@ def weblogin_grab(
         m.status = "Unverified"  # next scheduled check verifies -> Live
         m.last_check = datetime.now(IST).strftime("%d %b %H:%M")
         checker._backoff_until.pop(name, None)
+        audit(db, me.username, "grabbed monitor session", target=name, ip=client_ip(request))
         db.commit()
+    if result.get("shot"):
+        result["shot"] = signed_media_url(result["shot"])
     return result
