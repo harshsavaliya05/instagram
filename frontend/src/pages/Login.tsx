@@ -6,7 +6,7 @@ import { useTheme } from "../theme";
 import { DEMO_MODE } from "../api";
 
 export function Login() {
-  const { login } = useAuth();
+  const { login, ready } = useAuth();
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
   const [username, setUsername] = React.useState("");
@@ -34,6 +34,21 @@ export function Login() {
     return () => clearInterval(id);
   }, [lockLeft]);
 
+  // A Vite HMR edit can briefly create a second copy of the auth context, so
+  // the page falls back to the default context ("Unavailable", no API call).
+  // Reload once to attach the real provider instead of showing a fake error.
+  React.useEffect(() => {
+    const key = "auth-context-reload";
+    if (ready) {
+      sessionStorage.removeItem(key);
+      return;
+    }
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, "1");
+      window.location.reload();
+    }
+  }, [ready]);
+
   React.useEffect(() => {
     const tick = () =>
       setClock(
@@ -50,7 +65,7 @@ export function Login() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || locked) return;
+    if (busy || locked || !ready) return;
     const name = username.trim();
     if (!name || !password) {
       setError("Enter both username and password to continue.");
@@ -66,6 +81,8 @@ export function Login() {
         navigate("/", { replace: true });
         return;
       }
+      // Never leave the wrong password sitting in the field.
+      setPassword("");
       if (result.retryAfter) {
         const secs = Math.max(1, Math.ceil(result.retryAfter));
         localStorage.setItem(
@@ -74,12 +91,10 @@ export function Login() {
         );
         setLockLeft(secs);
         setError("");
-        setPassword("");
         return;
       }
       setError(result.message);
       passRef.current?.focus();
-      passRef.current?.select();
     } finally {
       setBusy(false);
     }
@@ -140,7 +155,7 @@ export function Login() {
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={64}
-                  disabled={busy || locked}
+                  disabled={busy || locked || !ready}
                   aria-invalid={Boolean((error && !username.trim()) || locked)}
                   aria-describedby={locked ? "login-lock" : error ? "login-error" : undefined}
                 />
@@ -164,7 +179,7 @@ export function Login() {
                   aria-label="Password"
                   autoComplete="current-password"
                   maxLength={128}
-                  disabled={busy || locked}
+                  disabled={busy || locked || !ready}
                   aria-invalid={Boolean((error && !password) || locked)}
                   aria-describedby={
                     [
@@ -189,7 +204,11 @@ export function Login() {
             {capsOn && password && !show ? (
               <p id="login-caps" className="kv3-caps">caps-lock is on.</p>
             ) : null}
-            {locked ? (
+            {!ready ? (
+              <p role="status" aria-live="polite" className="kv3-err">
+                Reconnecting login…
+              </p>
+            ) : locked ? (
               <p id="login-lock" role="alert" aria-live="polite" className="kv3-err">
                 Too many wrong attempts. Try again in {lockLeft}s.
               </p>
@@ -199,14 +218,16 @@ export function Login() {
             <button
               className="kv3-btn"
               type="submit"
-              disabled={busy || locked}
+              disabled={busy || locked || !ready}
               aria-busy={busy}
             >
-              {locked
-                ? `[ LOCKED · ${lockLeft}s ]`
-                : busy
-                  ? "[ WORKING ]"
-                  : "[ EXECUTE LOGIN ]"}
+              {!ready
+                ? "[ CONNECTING… ]"
+                : locked
+                  ? `[ LOCKED · ${lockLeft}s ]`
+                  : busy
+                    ? "[ CHECKING PASSWORD… ]"
+                    : "[ EXECUTE LOGIN ]"}
             </button>
             {DEMO_MODE ? (
               // The demo is a public page with no server, so its account is

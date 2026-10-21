@@ -25,6 +25,8 @@ type AuthState = {
   currentUser: CrmUser | null;
   users: CrmUser[];
   loading: boolean;
+  /** False only when a dev HMR update duplicated the context module. */
+  ready: boolean;
   login: (username: string, password: string) => Promise<LoginResult>;
   logout: () => void;
   refreshUsers: () => Promise<void>;
@@ -39,7 +41,8 @@ const AuthContext = createContext<AuthState>({
   currentUser: null,
   users: [],
   loading: true,
-  login: async () => ({ ok: false, message: "Unavailable" }),
+  ready: false,
+  login: async () => ({ ok: false, message: "Login is not ready. Reload the page." }),
   logout: () => {},
   refreshUsers: async () => {},
   addUser: async () => "Unavailable",
@@ -232,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ token, currentUser, users, loading, login, logout, refreshUsers, addUser, toggleActive, resetPassword, removeUser }}
+      value={{ token, currentUser, users, loading, ready: true, login, logout, refreshUsers, addUser, toggleActive, resetPassword, removeUser }}
     >
       {children}
     </AuthContext.Provider>
