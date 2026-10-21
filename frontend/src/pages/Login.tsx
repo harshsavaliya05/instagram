@@ -5,6 +5,13 @@ import { useAuth } from "../auth";
 import { useTheme } from "../theme";
 import { DEMO_MODE } from "../api";
 
+function formatWait(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = String(seconds % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
 export function Login() {
   const { login, ready } = useAuth();
   const { theme, toggle } = useTheme();
@@ -210,7 +217,7 @@ export function Login() {
               </p>
             ) : locked ? (
               <p id="login-lock" role="alert" aria-live="polite" className="kv3-err">
-                Too many wrong attempts. Try again in {lockLeft}s.
+                Too many failed attempts. Try again in {formatWait(lockLeft)}.
               </p>
             ) : error ? (
               <p id="login-error" role="alert" className="kv3-err">{error}</p>
@@ -224,7 +231,7 @@ export function Login() {
               {!ready
                 ? "[ CONNECTING… ]"
                 : locked
-                  ? `[ LOCKED · ${lockLeft}s ]`
+                  ? `[ LOCKED · ${formatWait(lockLeft)} ]`
                   : busy
                     ? "[ CHECKING PASSWORD… ]"
                     : "[ EXECUTE LOGIN ]"}
