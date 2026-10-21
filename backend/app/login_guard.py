@@ -81,27 +81,65 @@ def _ensure_rows(db: Session, keys: tuple[str, ...]) -> None:
             pass
 
 
-def login_wait_seconds(db: Session, keys: tuple[str, ...]) -> int:
-    """Return the remaining lock in whole seconds, or 0 if not locked."""
+def login_start(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
+    """Atomically reserve one password check for a username.
+
+    Without this reservation, 20 concurrent requests all read "not locked",
+    all run bcrypt, and only afterwards increment the counter — that was a
+    real 3-attempt bypass. The row lock makes the check+reserve atomic across
+    devices and workers. Returns ``(wait_seconds, attempts_left)``.
+    """
     now = _now()
+    _ensure_rows(db, keys)
     rows = (
         db.query(models.LoginAttempt)
         .filter(models.LoginAttempt.key.in_(keys))
+        .with_for_update()
         .all()
     )
+
+    # A finished lock or an abandoned old attempt starts a fresh cycle.
+    for row in rows:
+        last = _aware(row.last_failure)
+        until = _aware(row.locked_until)
+        if until and until <= now:
+            row.fail_count = 0
+            row.locked_until = None
+        elif not until and last and now - last >= STALE_AFTER:
+            row.fail_count = 0
+
     wait = 0
     for row in rows:
         until = _aware(row.locked_until)
         if until and until > now:
             wait = max(wait, int(math.ceil((until - now).total_seconds())))
-    return wait
+
+    # Three already reserved/in-flight checks are enough for this window.
+    # If the 3rd was correct, login_succeeded clears the row; if it was wrong,
+    # login_failed sets the normal 60-second lock.
+    if not wait and any(int(row.fail_count or 0) >= LOGIN_MAX_FAILURES for row in rows):
+        for row in rows:
+            row.locked_until = now + dt.timedelta(seconds=LOGIN_LOCK_SEC)
+        wait = LOGIN_LOCK_SEC
+
+    if wait:
+        db.commit()
+        return wait, 0
+
+    for row in rows:
+        row.fail_count = int(row.fail_count or 0) + 1
+        row.last_failure = now
+    db.commit()
+    left = max(0, LOGIN_MAX_FAILURES - max(int(r.fail_count or 0) for r in rows))
+    return 0, left
 
 
 def login_failed(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
-    """Record one wrong try atomically.
+    """Finish a reserved attempt that turned out to be wrong.
 
-    Returns ``(lock_seconds, attempts_left)``. The username key is global, so
-    another device/browser sees the same lock even from a different IP.
+    ``login_start`` already incremented the counter, so this must not increment
+    again. It only applies the 60-second lock at the third failure. Returns
+    ``(lock_seconds, attempts_left)``.
     """
     now = _now()
     _ensure_rows(db, keys)
@@ -115,26 +153,21 @@ def login_failed(db: Session, keys: tuple[str, ...]) -> tuple[int, int]:
     counts: list[int] = []
     wait = 0
     for row in rows:
-        last = _aware(row.last_failure)
         until = _aware(row.locked_until)
-        # A finished lock or an old typo starts a fresh 3-attempt cycle.
-        if (until and until <= now) or (not until and last and now - last >= STALE_AFTER):
+        if until and until <= now:
             row.fail_count = 0
             row.locked_until = None
-
-        row.fail_count = int(row.fail_count or 0) + 1
-        row.last_failure = now
-        if row.fail_count >= LOGIN_MAX_FAILURES:
+        count = int(row.fail_count or 0)
+        # Direct callers (tests/other code) get a normal failure increment.
+        if count == 0:
+            count = 1
+            row.last_failure = now
+        if count >= LOGIN_MAX_FAILURES:
             row.locked_until = now + dt.timedelta(seconds=LOGIN_LOCK_SEC)
-        counts.append(row.fail_count)
+            wait = LOGIN_LOCK_SEC
+        row.fail_count = count
+        counts.append(count)
 
-    for row in rows:
-        until = _aware(row.locked_until)
-        if until and until > now:
-            wait = max(wait, int(math.ceil((until - now).total_seconds())))
-
-    # Opportunistic housekeeping on a touched transaction; one DELETE with an
-    # indexed predicate is cheap and keeps the table bounded.
     db.query(models.LoginAttempt).filter(
         models.LoginAttempt.last_failure < now - RETAIN_AFTER
     ).delete(synchronize_session=False)

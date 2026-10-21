@@ -1,6 +1,7 @@
 import datetime as dt
 import hashlib
 import hmac
+import ipaddress
 import time
 from collections import defaultdict
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -105,6 +106,27 @@ def client_ip(request) -> str:
         if forwarded:
             return forwarded
     return request.client.host if request.client else "unknown"
+
+
+def ip_key(ip: str) -> str:
+    """Stable per-network key for the IP brute-force limiter.
+
+    A single IPv6 subscriber normally owns a /64, and privacy addresses rotate
+    inside it. Hashing the full address would let one host bypass the IP limit
+    by simply rotating its IPv6 address. IPv4 stays exact; IPv4-mapped IPv6 is
+    treated as its IPv4 address.
+    """
+    raw = (ip or "").strip()
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return raw[:64] or "unknown"
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        network = ipaddress.ip_network(f"{addr}/64", strict=False)
+        return f"{network.network_address}/64"
+    return str(addr)
 
 
 # General API limiter (per process). Sliding window, keys are swept so a

@@ -17,8 +17,8 @@ from app.login_guard import (
     ip_failed,
     ip_login_status,
     login_failed,
+    login_start,
     login_succeeded,
-    login_wait_seconds,
 )
 from app.routers.data import _date, _like
 from app.schemas import (
@@ -29,6 +29,7 @@ from app.schemas import (
 )
 from app.scraper.media_store import is_safe_remote_url
 from app.security import (
+    ip_key,
     make_token,
     media_signature,
     rate_ok,
@@ -62,6 +63,13 @@ def test_rate_limiter_blocks_after_limit():
     key = f"unit-{time.time()}"
     assert all(rate_ok(key, 3) for _ in range(3))
     assert not rate_ok(key, 3)
+
+
+def test_ip_key_blocks_ipv6_address_rotation():
+    assert ip_key("203.0.113.5") == "203.0.113.5"
+    assert ip_key("::ffff:203.0.113.5") == "203.0.113.5"
+    assert ip_key("2001:db8:1:2::1") == ip_key("2001:db8:1:2:ffff::9")
+    assert ip_key("2001:db8:1:3::1") != ip_key("2001:db8:1:2::1")
 
 
 def test_ssrf_guard_blocks_internal_targets():
@@ -138,20 +146,31 @@ def test_login_lock_persists_across_worker_and_device():
     db = Session()
     keys = (f"login-user:unit-{time.time()}",)
     try:
-        assert login_wait_seconds(db, keys) == 0
-        wait, left = login_failed(db, keys)
-        assert (wait, left) == (0, 2)
-        wait, left = login_failed(db, keys)
-        assert (wait, left) == (0, 1)
+        assert login_start(db, keys) == (0, 2)
+        assert login_failed(db, keys) == (0, 2)
+        assert login_start(db, keys) == (0, 1)
+        assert login_failed(db, keys) == (0, 1)
+        assert login_start(db, keys) == (0, 0)
         wait, left = login_failed(db, keys)
         assert wait > 0 and left == 0
 
+        # Fourth concurrent request is refused before bcrypt runs.
+        assert login_start(db, keys)[0] > 0
+
         db.close()
         db = Session()  # simulated restart / another app worker
-        assert login_wait_seconds(db, keys) > 0
+        assert login_start(db, keys)[0] > 0
 
         login_succeeded(db, keys)
-        assert login_wait_seconds(db, keys) == 0
+        assert login_start(db, keys) == (0, 2)
+
+        # Three in-flight reservations are allowed; the fourth is blocked.
+        login_succeeded(db, keys)
+        assert login_start(db, keys)[0] == 0
+        assert login_start(db, keys)[0] == 0
+        assert login_start(db, keys)[0] == 0
+        assert login_start(db, keys)[0] > 0
+        login_succeeded(db, keys)
     finally:
         db.close()
         engine.dispose()

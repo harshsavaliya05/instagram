@@ -8,14 +8,15 @@ from ..login_guard import (
     ip_failed,
     ip_login_status,
     login_failed,
+    login_start,
     login_succeeded,
-    login_wait_seconds,
 )
 from ..security import (
     audit,
     burn_password_check,
     client_ip,
     hash_password,
+    ip_key,
     make_token,
     verify_password,
 )
@@ -59,7 +60,7 @@ def _raise_login_failure(
 @router.post("/login", response_model=schemas.TokenOut)
 def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
     username = body.username.strip().lower()[:64]
-    ip = client_ip(request)[:64]
+    ip = ip_key(client_ip(request))
 
     # IP layer: 25 failures / 15 min -> 15-min lock; three lockouts in 24 h
     # -> 24-hour network block. It is deliberately looser than the username
@@ -81,7 +82,7 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
     # that account for 60 seconds even from another device. Do NOT put the IP
     # in this key: that would turn one person's typos into an office-wide lock.
     keys = (f"login-user:{username}",)
-    wait = login_wait_seconds(db, keys)
+    wait, _left = login_start(db, keys)
     if wait:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,

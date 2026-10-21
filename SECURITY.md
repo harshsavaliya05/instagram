@@ -14,16 +14,19 @@ the system is unhackable.
   seconds. The lock is not tied to an IP or device, so using another
   browser/device does not reset it; it also avoids locking every user behind a
   shared office/NAT IP. State lives in the Postgres `login_attempts` table with
-  `SELECT ... FOR UPDATE`, so a backend restart or a second worker does not
-  clear/inflate the counter. The API returns `429` + `Retry-After`, and the
-  login page disables the form and shows a live countdown (persisted across a
-  reload). A correct password is also refused during the lock.
+  `SELECT ... FOR UPDATE`; the attempt is **reserved atomically before bcrypt**,
+  so concurrent requests cannot all pass the pre-check and get extra password
+  guesses. A backend restart or a second worker does not clear/inflate the
+  counter. The API returns `429` + `Retry-After`, and the login page disables
+  the form and shows a live countdown (persisted across a reload). A correct
+  password is also refused during the lock.
 - **IP brute-force layer**: 25 failed logins from one IP in 15 minutes →
   15-minute IP lock (`429` + `Retry-After`, shown as a countdown). Three such
   lockouts within 24 hours → 24-hour network block (`403`). IP failures are
   deliberately separate from the 3-attempt account lock so one employee's typos
   do not lock a shared office/NAT. A successful login does not reset the IP
-  abuse counter.
+  abuse counter. IPv6 addresses are keyed by /64, so privacy-address rotation
+  inside one subscriber network does not reset the counter.
 - **Revocation**: `users.token_version` is bumped on password reset; every JWT
   minted before the reset is rejected by `current_user`.
 - **Roles**: watchlist, monitor sessions, schedule and team management writes are
@@ -97,6 +100,9 @@ the system is unhackable.
   sustained attack from the same NAT can still trigger the 15-minute/24-hour
   network lock for everyone behind it. Keep a manual DB escape hatch:
   `DELETE FROM ip_attempts WHERE ip = '<address>';`.
+- This is rate limiting, not bot-proofing. There is no CAPTCHA/MFA, and a
+  distributed botnet with many IPv4/IPv6 networks can still make attempts at the
+  per-account ceiling. Strong unique passwords and HTTPS are still essential.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level
