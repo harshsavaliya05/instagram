@@ -553,6 +553,10 @@ _FOLLOW_URL_HINTS = ("graphql", "friendships", "following")
 _FOLLOW_URL_IGNORE = (
     "chaining", "discover", "suggested", "reels", "timeline", "clips",
     "notifications", "direct_v2", "explore", "comments", "likes",
+    # Followers are NOT following: never let a followers payload (REST
+    # `/friendships/<pk>/followers/` or a GraphQL edge_followed_by) leak
+    # into the following list.
+    "/followers", "edge_followed_by",
 )
 _FOLLOW_HANDLE_RE = re.compile(r"^[a-z0-9._]{1,30}$")
 
@@ -2046,8 +2050,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 beat()
                             except Exception:
                                 pass
-                        if expected_following > 0 and len(_collected) >= expected_following:
-                            break
+                        # Take everything Instagram has: the profile count is
+                        # only a progress hint, never a stop button. Only the
+                        # list's own end signal or 3 quiet retries end this.
                         if follow_cap.end_signal:
                             break
                         if _off >= 600:
@@ -2146,8 +2151,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 )
                             await asyncio.sleep(_dlg_pause(pause_state, 8.0, 20.0))
                             continue
-                        if expected_following > 0 and len(_collected) >= expected_following:
-                            break
+                        # Take everything Instagram has: the profile count is
+                        # only a progress hint, never a stop button. Only the
+                        # list's own end signal or 3 quiet retries end this.
                         if follow_cap.end_signal:
                             break
                         # Admin's rule: once a page's data has been taken,
@@ -2230,8 +2236,8 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     + f": {type(_dlg_exc).__name__}: {_dlg_exc}",
                 )
 
-        if expected_following > 0 and len(following_list) > expected_following:
-            following_list = following_list[:expected_following]
+        # Never trim the list to the profile count: if Instagram returned
+        # more names than the header shows, those are still real follows.
 
         grid_posts = []
         try:
