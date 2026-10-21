@@ -23,8 +23,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
     ip = client_ip(request)
     username = body.username.strip().lower()[:64]
-    keys = (f"login-ip:{ip}", f"login-user:{username}")
 
+    # The username key is global (not tied to IP/device): 3 wrong attempts on
+    # one account lock that account for 60 seconds even from another device.
+    # The IP key is a second backstop for username spraying.
+    keys = (f"login-ip:{ip}", f"login-user:{username}")
     wait = login_wait_seconds(keys)
     if wait:
         raise HTTPException(

@@ -10,9 +10,11 @@ the system is unhackable.
   New/reset app passwords must be at least 8 characters with 1 uppercase letter,
   1 number and 1 special character. Unknown usernames pay the same bcrypt cost
   so timing does not reveal whether an account exists.
-- **Login lockout**: 3 wrong attempts lock that IP and username for 60 seconds.
-  The API returns `429` + `Retry-After`, and the login page disables the form and
-  shows a live countdown (persisted across a reload). A correct password is also
+- **Login lockout**: 3 wrong attempts lock that username globally for 60
+  seconds, plus the source IP as a backstop. The username lock is not tied to an
+  IP or device, so using another browser/device does not reset it. The API
+  returns `429` + `Retry-After`, and the login page disables the form and shows
+  a live countdown (persisted across a reload). A correct password is also
   refused during the lock.
 - **Revocation**: `users.token_version` is bumped on password reset; every JWT
   minted before the reset is rejected by `current_user`.
@@ -71,6 +73,9 @@ the system is unhackable.
   same-site HttpOnly cookie + CSRF token would be stronger; it is a larger change.
 - Rate limits are per process and in memory; restarting clears them and multiple
   workers do not share counters.
+- The username lock is intentionally global, so an attacker who knows a
+  username can keep that account locked for 60 seconds at a time (a small
+  denial-of-service trade-off). It is in-memory, so a server restart clears it.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level

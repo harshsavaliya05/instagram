@@ -133,6 +133,16 @@ def test_login_locks_after_three_failures():
     assert login_wait_seconds(keys) == 0
 
 
+def test_username_lock_is_shared_across_ips_and_devices():
+    user_key = f"login-user:unit-{time.time()}"
+    for ip in ("10.0.0.1", "10.0.0.2", "10.0.0.3"):
+        wait, _ = login_failed((f"login-ip:{ip}", user_key))
+    # Same username from a brand-new IP/device is still locked.
+    assert login_wait_seconds(("login-ip:10.0.0.99", user_key)) > 0
+    login_succeeded((user_key,))
+    assert login_wait_seconds((user_key,)) == 0
+
+
 def test_query_helpers():
     assert _like("50%_off\\") == "50\\%\\_off\\\\"
     assert _date("2026-10-21", "date_from").date().isoformat() == "2026-10-21"
