@@ -15,7 +15,9 @@ Backoff policy:
 from __future__ import annotations
 
 import asyncio
+import json
 import random
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -544,6 +546,420 @@ async def _dialog_cursor(page, moves: int = 3) -> None:
                 await asyncio.sleep(_rand.uniform(0.5, 1.7))
     except Exception:
         pass
+
+
+_FOLLOW_URL_HINTS = ("graphql", "friendships", "following")
+_FOLLOW_URL_IGNORE = (
+    "chaining", "discover", "suggested", "reels", "timeline", "clips",
+    "notifications", "direct_v2", "explore", "comments", "likes",
+)
+_FOLLOW_HANDLE_RE = re.compile(r"^[a-z0-9._]{1,30}$")
+
+
+class _FollowCapture:
+    """Harvest the following list from the page's OWN JSON responses.
+
+    Instagram renders the dialog from a JSON body: GraphQL
+    `edge_follow.edges[].node`, the newer
+    `xdt_api__v1__friendships__following__connection.users`, or the REST
+    `friendships/<pk>/following/` payload. All of them are JSON, so the
+    dialog's own request is the source of truth — we never call the API
+    ourselves (that is what gets 429'd).
+
+    A request event raises `inflight`; the scroll loop watches it and stops
+    scrolling the instant a page is on the wire. Every response is parsed in
+    the background and merged by pk (rename-safe) plus username.
+    """
+
+    MAX_NAMES = 12000
+
+    def __init__(self) -> None:
+        self.by_pk: dict[str, str] = {}
+        self.pics: dict[str, str] = {}
+        self.names: set[str] = set()
+        self.pages = 0
+        self.has_next: bool | None = None  # None = no list payload seen yet
+        self.end_signal = False
+        self.inflight = 0
+        self.requests = 0
+        self.arrivals = 0
+        self.last_arrival = 0.0
+        self.last_request_at = 0.0
+        self.last_reason = ""
+        self.label = ""
+        self._tasks: set[asyncio.Task] = set()
+        self._closed = False
+
+    # -- wiring -----------------------------------------------------------
+    def attach(self, page) -> None:
+        page.on("request", self._on_request)
+        page.on("response", self._on_response)
+
+    def close(self) -> None:
+        self._closed = True
+        for t in list(self._tasks):
+            try:
+                t.cancel()
+            except Exception:
+                pass
+        self._tasks.clear()
+
+    def _on_request(self, req) -> None:
+        try:
+            u = (req.url or "").lower()
+            if not any(h in u for h in _FOLLOW_URL_HINTS):
+                return
+            if any(h in u for h in _FOLLOW_URL_IGNORE):
+                return
+            self.requests += 1
+            self.inflight += 1
+            self.last_request_at = time.monotonic()
+        except Exception:
+            pass
+
+    def _on_response(self, resp) -> None:
+        try:
+            u = (resp.url or "").lower()
+            if self._closed or not any(h in u for h in _FOLLOW_URL_HINTS):
+                return
+            if any(h in u for h in _FOLLOW_URL_IGNORE):
+                if self.inflight > 0:
+                    self.inflight -= 1
+                return
+            task = asyncio.create_task(self._consume(resp, u))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+        except Exception:
+            pass
+
+    # -- parsing ----------------------------------------------------------
+    @staticmethod
+    def _handle_ok(uname: str) -> bool:
+        if not uname or not _FOLLOW_HANDLE_RE.match(uname):
+            return False
+        if uname.strip(".") != uname:
+            return False
+        return True
+
+    async def _consume(self, resp, url: str) -> None:
+        try:
+            try:
+                txt = await asyncio.wait_for(resp.text(), timeout=15)
+            except Exception:
+                txt = ""
+            if txt:
+                markers = ("edge_follow", "following__connection", "next_max_id")
+                if any(m in txt for m in markers):
+                    try:
+                        data = json.loads(txt)
+                    except Exception:
+                        data = None
+                    if data is not None:
+                        before = len(self.names)
+                        has_next = self._extract(data)
+                        added = len(self.names) - before
+                        if added or has_next is not None:
+                            self.pages += 1
+                            self.arrivals += 1
+                            self.last_arrival = time.monotonic()
+                            if has_next is not None:
+                                self.has_next = has_next
+                                if has_next is False:
+                                    self.end_signal = True
+                            self._log(
+                                f"page {self.pages} · +{added} · total {len(self.names)}"
+                                + (f" · has_next={has_next}" if has_next is not None else "")
+                            )
+                        else:
+                            self.last_reason = "json without follow nodes"
+                elif "users" in txt and (
+                    "friendships" in url or "following" in url
+                ):
+                    # Old REST payload. Same fields, same handling.
+                    try:
+                        data = json.loads(txt)
+                    except Exception:
+                        data = None
+                    if isinstance(data, dict) and isinstance(data.get("users"), list):
+                        before = len(self.names)
+                        has_next = self._extract(data, root_follow=True)
+                        added = len(self.names) - before
+                        if added or has_next is not None:
+                            self.pages += 1
+                            self.arrivals += 1
+                            self.last_arrival = time.monotonic()
+                            if has_next is not None:
+                                self.has_next = has_next
+                                if has_next is False:
+                                    self.end_signal = True
+                            self._log(
+                                f"page {self.pages} (rest) · +{added} · total {len(self.names)}"
+                            )
+        except Exception as exc:
+            self.last_reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            if self.inflight > 0:
+                self.inflight -= 1
+
+    def _extract(self, data, root_follow: bool = False) -> bool | None:
+        """Walk a JSON body, keep only nodes inside the follow edges."""
+        has_next: bool | None = None
+
+        def add(u) -> None:
+            if not isinstance(u, dict):
+                return
+            uname = str(u.get("username") or "").strip().lower()
+            if not self._handle_ok(uname):
+                return
+            if len(self.names) >= self.MAX_NAMES:
+                return
+            pk = str(u.get("pk") or u.get("id") or "").strip()
+            if not pk.isdigit():
+                pk = uname
+            if pk not in self.by_pk:
+                self.by_pk[pk] = uname
+            self.names.add(uname)
+            pic = str(u.get("profile_pic_url") or "")
+            if pic:
+                self.pics.setdefault(uname, pic[:1000])
+
+        def walk(o, infollow: bool) -> None:
+            nonlocal has_next
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    kl = str(k)
+                    if kl in (
+                        "edge_follow",
+                        "xdt_api__v1__friendships__following__connection",
+                    ):
+                        walk(v, True)
+                        continue
+                    if infollow:
+                        if kl == "users" and isinstance(v, list):
+                            for u in v:
+                                add(u)
+                        elif kl == "edges" and isinstance(v, list):
+                            for e in v:
+                                if isinstance(e, dict) and isinstance(e.get("node"), dict):
+                                    add(e["node"])
+                        elif kl == "page_info" and isinstance(v, dict):
+                            if "has_next_page" in v:
+                                has_next = bool(v.get("has_next_page"))
+                        elif kl == "next_max_id":
+                            has_next = bool(v)
+                    if isinstance(v, (dict, list)):
+                        walk(v, infollow)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v, infollow)
+
+        walk(data, bool(root_follow))
+        return has_next
+
+    async def harvest_embedded(self, page) -> int:
+        """Some builds put the first page in the page's JSON, not a response."""
+        try:
+            blobs = await asyncio.wait_for(page.evaluate("""() => {
+                const out = [];
+                for (const s of Array.from(document.querySelectorAll('script[type="application/json"]'))) {
+                    const t = s.textContent || '';
+                    if (t.length > 200 && (t.includes('edge_follow') || t.includes('next_max_id') || t.includes('following__connection'))) {
+                        out.push(t);
+                    }
+                }
+                return out.slice(0, 4);
+            }"""), timeout=20)
+        except Exception:
+            return 0
+        before = len(self.names)
+        for t in blobs or []:
+            try:
+                has_next = self._extract(json.loads(t))
+                if has_next is not None:
+                    self.has_next = has_next
+                    if has_next is False:
+                        self.end_signal = True
+            except Exception:
+                continue
+        added = len(self.names) - before
+        if added:
+            self._log(f"embedded json · +{added} · total {len(self.names)}")
+        return added
+
+    def reset_if_stale(self, age: float = 60.0) -> None:
+        """A request whose response never matched (redirect, abort) must not
+        pin `inflight` forever and make every burst look busy."""
+        if self.inflight > 0 and self.last_request_at:
+            if time.monotonic() - self.last_request_at > age:
+                self.inflight = 0
+
+    async def settle(self, timeout: float = 20.0, since: float = 0.0) -> bool:
+        """Wait until every list request on the wire has landed."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            self.reset_if_stale()
+            if self.inflight <= 0 and self.last_arrival > since:
+                return True
+            await asyncio.sleep(0.2)
+        return False
+
+    def _log(self, msg: str) -> None:
+        try:
+            with open("/tmp/follow_pages.log", "a", encoding="utf-8") as fh:
+                fh.write(f"{datetime.now():%H:%M:%S} {self.label} {msg}\n")
+        except Exception:
+            pass
+
+
+_DLG_BOX_JS = """() => {
+                    const d = document.querySelector('div[role="dialog"]');
+                    if (!d) return null;
+                    const r = d.getBoundingClientRect();
+                    if (!r || r.width < 80 || r.height < 80) return null;
+                    let sc = null;
+                    for (const el of Array.from(d.querySelectorAll('*'))) {
+                        const s = window.getComputedStyle(el);
+                        if ((s.overflowY === 'auto' || s.overflowY === 'scroll')
+                            && el.scrollHeight > el.clientHeight + 20) { sc = el; break; }
+                    }
+                    if (!sc) {
+                        for (const el of Array.from(d.querySelectorAll('*'))) {
+                            if (el.scrollHeight > el.clientHeight + 40 && el.clientHeight > 100) { sc = el; break; }
+                        }
+                    }
+                    const sr = sc ? sc.getBoundingClientRect() : r;
+                    const top = sc ? sc.scrollTop : 0;
+                    const sh = sc ? sc.scrollHeight : 0;
+                    const ch = sc ? sc.clientHeight : 0;
+                    return {
+                        x: r.left, y: r.top, w: r.width, h: r.height,
+                        sx: sr.left, sy: sr.top, sw: sr.width, sh: sr.height,
+                        top: top, height: sh, client: ch,
+                        at_bottom: sc ? (top >= sh - ch - 40) : true
+                    };
+                }"""
+
+
+_DLG_DOM_JS = """() => {
+                    const d = document.querySelector('div[role="dialog"]');
+                    if (!d) return {ok: false, names: []};
+                    const suggested = Array.from(d.querySelectorAll('*')).find(el => {
+                        const t = (el.innerText || '').trim();
+                        return t === 'Suggested for you' || t === 'Suggestions for you' || t === 'Suggested';
+                    });
+                    const names = [];
+                    for (const a of Array.from(d.querySelectorAll('a'))) {
+                        const href = a.href || '';
+                        if (!href.startsWith('https://www.instagram.com/')) continue;
+                        if (suggested && (suggested.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+                        const u = href.replace('https://www.instagram.com/', '').split(/[/?#]/)[0].trim().toLowerCase();
+                        if (!u || u.includes('direct') || u.includes('explore')) continue;
+                        names.push(u);
+                    }
+                    return {ok: true, names: names};
+                }"""
+
+
+async def _dlg_box(page) -> dict | None:
+    try:
+        box = await asyncio.wait_for(page.evaluate(_DLG_BOX_JS), timeout=20)
+        return box if isinstance(box, dict) else None
+    except Exception:
+        return None
+
+
+async def _dlg_loader(page) -> bool:
+    try:
+        probe = await asyncio.wait_for(page.evaluate(_DLG_LOADING_JS), timeout=20)
+        return bool(isinstance(probe, dict) and probe.get("loading"))
+    except Exception:
+        return False
+
+
+async def _dlg_wait_loader(page, max_s: float = 30.0) -> bool:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < max_s:
+        if not await _dlg_loader(page):
+            return True
+        await asyncio.sleep(0.4 + random.random() * 0.5)
+    return False
+
+
+async def _dlg_dom_names(page) -> set[str]:
+    try:
+        got = await asyncio.wait_for(page.evaluate(_DLG_DOM_JS), timeout=20)
+    except Exception:
+        return set()
+    if not isinstance(got, dict):
+        return set()
+    return {str(x).strip().lower() for x in (got.get("names") or []) if x}
+
+
+async def _dlg_burst(page, cap: _FollowCapture) -> bool:
+    """One hand-driven scroll burst. Returns True when a page is on the wire.
+
+    Cursor lands on a random spot inside the list and stays still for a
+    random 3-12s, then the wheel creeps in small random nudges. The moment a
+    request fires (or Instagram's spinner appears) the burst ends — the
+    response is the data, the scroll was only the trigger.
+    """
+    cap.reset_if_stale()
+    box = await _dlg_box(page)
+    if not box:
+        return False
+    if await _dlg_loader(page):
+        await _dlg_wait_loader(page, 30.0)
+        await asyncio.sleep(0.7 + random.random() * 1.2)
+    # Random point inside the list viewport (never the header buttons).
+    x = float(box["sx"]) + float(box["sw"]) * random.uniform(0.24, 0.76)
+    y = float(box["sy"]) + float(box["sh"]) * random.uniform(0.26, 0.74)
+    try:
+        await page.mouse.move(x, y, steps=random.randint(5, 16))
+    except Exception:
+        pass
+    await asyncio.sleep(random.uniform(3.0, 12.0))
+    if cap.inflight > 0:
+        return True
+    top0 = float(box.get("top") or 0)
+    nudges = random.randint(4, 9)
+    for _ in range(nudges):
+        if cap.inflight > 0:
+            return True
+        try:
+            await page.mouse.wheel(0, random.randint(140, 460))
+        except Exception:
+            pass
+        await asyncio.sleep(random.uniform(0.8, 2.4))
+        if await _dlg_loader(page):
+            return True
+        box2 = await _dlg_box(page)
+        if isinstance(box2, dict):
+            box = box2
+            if box.get("at_bottom"):
+                break
+    if cap.inflight > 0:
+        return True
+    # Wheel did not move the list at all (cursor missed the scroller):
+    # fall back to the dialog's own scrollTop, still in small steps.
+    try:
+        moved = abs(float((await _dlg_box(page) or {}).get("top") or 0) - top0)
+        if moved < 20:
+            await page.evaluate("""() => {
+                const d = document.querySelector('div[role="dialog"]');
+                if (!d) return;
+                for (const el of Array.from(d.querySelectorAll('*'))) {
+                    const s = window.getComputedStyle(el);
+                    if ((s.overflowY === 'auto' || s.overflowY === 'scroll')
+                        && el.scrollHeight > el.clientHeight + 20) {
+                        el.scrollTop += 220 + Math.random() * 240;
+                        el.dispatchEvent(new Event('scroll', { bubbles: true }));
+                        return;
+                    }
+                }
+            }""")
+    except Exception:
+        pass
+    return cap.inflight > 0
 
 
 _DLG_SCROLL_JS = """async (args) => {
@@ -1379,6 +1795,11 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
 
     page = await ctx.new_page()
     gql_seen: list = []
+    # Following-list JSON: attached before the profile even loads, so the
+    # dialog's first page (fetched on open, before any scroll) is captured.
+    follow_cap = _FollowCapture()
+    follow_cap.label = username
+    follow_cap.attach(page)
     try:
         page.on("response", lambda r: gql_seen.append(r) if "graphql" in (r.url or "") else None)
         page.set_default_timeout(30000)
@@ -1545,36 +1966,49 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                         await asyncio.sleep(_dlg_pause(pause_state, 2.0, 5.0))
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
-                    from .human import roll_blocks, roll_bools, roll_fracs, roll_seq
-                    _pauses = roll_seq("dlg-pause", 6.0, 11.0, 600, min_sep=1.2)
-                    _fracs = roll_fracs("dlg-landing", 600)
-                    _blocks = roll_blocks("dlg-block", 600)
-                    _ups = roll_bools("dlg-reread", 600)
-                    # Chunked scroll: 3 rounds per evaluate so Python beats
-                    # between chunks — a 3000-follow list never goes dark, the
-                    # live digit moves at least every ~40s, and a capped list
-                    # is noticed quickly.
-                    _CHUNK = _DLG_SCROLL_JS
                     _collected: set[str] = set()
                     _dstall = 0
                     _loader_grace = 0
                     _cfail = 0
                     _stalled = False
-                    _dprev = -1
                     _off = 0
-                    # "Reading" pauses must never fall on a rhythm: the next one
-                    # lands on the 4th, 5th or 6th chunk from the last, chosen at
-                    # random, and the same gap is never used twice in a row.
-                    _chunk_no = 0
+                    _wait_last = 0.0
+                    _read_last = 0.0
                     _next_read = random.randint(4, 6)
                     _read_gap = 0
-                    _read_last = 0.0
+                    # Page one: the dialog fetched it on open. Take every
+                    # source at once — the response listener, JSON embedded in
+                    # the document, and the DOM — so nothing can be missed.
+                    try:
+                        await follow_cap.settle(10.0, since=0.0)
+                    except Exception:
+                        pass
+                    try:
+                        await follow_cap.harvest_embedded(page)
+                    except Exception:
+                        pass
+                    try:
+                        _collected |= await _dlg_dom_names(page)
+                    except Exception:
+                        pass
+                    _collected |= set(follow_cap.names)
+                    _fallback_note(
+                        username,
+                        f"following opened · first page {len(_collected)} names"
+                        + (f" · json pages {follow_cap.pages}" if follow_cap.pages else ""),
+                    )
                     while True:
                         if beat is not None:
                             try:
                                 beat()
                             except Exception:
                                 pass
+                        if expected_following > 0 and len(_collected) >= expected_following:
+                            break
+                        if follow_cap.end_signal:
+                            break
+                        if _off >= 600:
+                            break
                         if monitor_name:
                             _set_phase(monitor_name, "scroll")
                             _set_detail(
@@ -1595,26 +2029,16 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 }
                             except Exception:
                                 pass
+                        _before = len(_collected)
+                        _arr_before = follow_cap.last_arrival
                         try:
-                            _res = await asyncio.wait_for(
-                                page.evaluate(_CHUNK, {
-                                    "pauses": _pauses, "fracs": _fracs, "blocks": _blocks,
-                                    "ups": _ups, "off": _off, "rounds": 3,
-                                }),
-                                timeout=300,
-                            )
-                        except Exception as _chunk_exc:
-                            # Instagram sometimes freezes the dialog for minutes.
-                            # One bad chunk must NOT throw away a 20-minute
-                            # harvest: retry in place (the dialog keeps its
-                            # scroll position, so the retry continues where it
-                            # stopped) and log every failure — never silent.
+                            await _dlg_burst(page, follow_cap)
+                        except Exception as _burst_exc:
                             _cfail += 1
                             _fallback_note(
                                 username,
-                                f"scroll chunk {_cfail}/3 failed at {len(_collected)}"
-                                + (f"/{expected_following}" if expected_following else "")
-                                + f": {type(_chunk_exc).__name__}: {_chunk_exc}",
+                                f"scroll burst {_cfail}/3 failed at {len(_collected)}"
+                                + f": {type(_burst_exc).__name__}: {_burst_exc}",
                             )
                             if _cfail >= 3:
                                 _stalled = True
@@ -1622,74 +2046,31 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             await asyncio.sleep(4.0 + random.random() * 5.0)
                             continue
                         _cfail = 0
-                        # Cursor keeps drifting over the dialog between scroll
-                        # chunks, exactly like someone reading the list. Real
-                        # wheel nudges make Instagram load the next batch.
-                        await _dialog_cursor(page, 3)
-                        _chunk_no += 1
-                        if _chunk_no >= _next_read:
-                            # Now and then a person just stops and reads. The
-                            # cadence is 4, 5 or 6 chunks at random (never the
-                            # same gap twice), and the length is random too and
-                            # never repeats back to back — no rhythm to spot.
-                            _gap = random.choice([g for g in (4, 5, 6) if g != _read_gap])
-                            _read_gap = _gap
-                            _next_read = _chunk_no + _gap
-                            _rd = round(random.uniform(8.0, 20.0), 1)
-                            if abs(_rd - _read_last) < 2.0:
-                                _rd = round(min(20.0, _rd + 3.1), 1)
-                            _read_last = _rd
-                            await asyncio.sleep(_rd)
-                        if not isinstance(_res, dict) or not _res.get("ok"):
-                            # The dialog went missing for a moment (Instagram
-                            # re-renders it). The names already collected live in
-                            # window.__dlg.seen, so retrying loses nothing and
-                            # keeps a 20-minute harvest alive.
-                            _cfail += 1
-                            _fallback_note(
-                                username,
-                                f"following dialog not found ({_cfail}/3) at {len(_collected)}"
-                                + (f"/{expected_following}" if expected_following else ""),
-                            )
-                            if _cfail >= 3:
-                                break
-                            await asyncio.sleep(3.0 + random.random() * 3.0)
-                            continue
-                        _collected = {str(x) for x in (_res.get("seen") or []) if x}
-                        _off += 3
-                        if expected_following > 0 and len(_collected) >= expected_following:
-                            break
-                        # Instagram caps some lists (a few dead accounts are
-                        # never rendered). The chunk tells us when it went
-                        # quiet — stop after the second quiet chunk instead of
-                        # hanging on a number that will not move.
-                        if _res.get("stalled") or len(_collected) <= _dprev:
+                        # A request was on the wire: the burst already stopped
+                        # scrolling. Wait for the JSON and take it.
+                        try:
+                            await follow_cap.settle(20.0, since=_arr_before)
+                        except Exception:
+                            pass
+                        try:
+                            _collected |= await _dlg_dom_names(page)
+                        except Exception:
+                            pass
+                        _collected |= set(follow_cap.names)
+                        _off += 1
+                        if len(_collected) > _before:
+                            _dstall = 0
+                            _loader_grace = 0
+                        else:
                             _dstall += 1
-                            # The admin's rule: 3 chunk-reports on the SAME digit
-                            # before we treat the list as finished. One or two
-                            # quiet chunks can just be Instagram's own batch
-                            # pause — never close the harvest before the third.
                             _set_detail(
                                 monitor_name,
                                 f"end of list at {len(_collected)} · human retry {_dstall}/3 · checking for more names…",
                             )
                             if _dstall >= 3:
-                                # The admin's rule: never call the list
-                                # finished while Instagram's loader is on
-                                # screen. One explicit look at the dialog
-                                # before the 95% judgement.
-                                _probe = None
-                                try:
-                                    _probe = await asyncio.wait_for(
-                                        page.evaluate(_DLG_LOADING_JS), timeout=20
-                                    )
-                                except Exception:
-                                    _probe = None
-                                if (
-                                    isinstance(_probe, dict)
-                                    and _probe.get("loading")
-                                    and _loader_grace < 5
-                                ):
+                                # Never call it finished while Instagram's
+                                # spinner is up: let it load (5 windows max).
+                                if await _dlg_loader(page) and _loader_grace < 5:
                                     _loader_grace += 1
                                     _set_detail(
                                         monitor_name,
@@ -1698,16 +2079,13 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                         + " · letting it load…",
                                     )
                                     await asyncio.sleep(5.0 + random.random() * 4.0)
-                                    # Keep the digit alive but do not end the
-                                    # run: next chunk waits the loader out.
                                     _dstall = 2
                                     continue
                                 _stalled = True
                                 break
-                            # Wake it like a person: scroll back up, read for a
-                            # while, then come down again. A throttled
-                            # pagination often sends the next batch after that
-                            # pause, so this retry is not just another scroll.
+                            # Wake it like a person: read back up, wait, then
+                            # come down again — a throttled pagination often
+                            # sends the next batch after that pause.
                             _set_detail(
                                 monitor_name,
                                 f"list paused at {len(_collected)} · reading back up to wake it…",
@@ -1723,13 +2101,71 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                     username,
                                     f"following wake: dialog gone at {len(_collected)}",
                                 )
-                        else:
-                            _dstall = 0
-                            _loader_grace = 0
-                        _dprev = len(_collected)
-                        if _off >= 600:
+                            await asyncio.sleep(_dlg_pause(pause_state, 8.0, 20.0))
+                            continue
+                        if expected_following > 0 and len(_collected) >= expected_following:
                             break
+                        if follow_cap.end_signal:
+                            break
+                        # Reading break: every 4-6 pages, 8-20s, no rhythm.
+                        if _off >= _next_read:
+                            _gap = random.choice([g for g in (4, 5, 6) if g != _read_gap])
+                            _read_gap = _gap
+                            _next_read = _off + _gap
+                            _rd = round(random.uniform(8.0, 20.0), 1)
+                            if abs(_rd - _read_last) < 2.0:
+                                _rd = round(min(20.0, _rd + 3.1), 1)
+                            _read_last = _rd
+                            await asyncio.sleep(_rd)
+                        # The admin's cadence: after every captured page the
+                        # hand comes off the wheel for a random ~1 minute.
+                        # Big lists use the shorter window so a 2000-follow
+                        # harvest still fits in one cycle.
+                        _remaining = 0
+                        if expected_following > 0:
+                            _remaining = max(
+                                0, -(-(expected_following - len(_collected)) // 24)
+                            )
+                        if _remaining > 20:
+                            _w = round(random.uniform(25.0, 50.0), 1)
+                        else:
+                            _w = round(random.uniform(40.0, 80.0), 1)
+                        if _wait_last and abs(_w - _wait_last) < 5.0:
+                            _w = round(min(80.0, _w + 6.7), 1)
+                        _wait_last = _w
+                        _hold = await _dlg_box(page)
+                        _hx = _hy = None
+                        if isinstance(_hold, dict):
+                            _hx = float(_hold["sx"]) + float(_hold["sw"]) * random.uniform(0.3, 0.7)
+                            _hy = float(_hold["sy"]) + float(_hold["sh"]) * random.uniform(0.3, 0.7)
+                        _wait_t0 = time.monotonic()
+                        _drifted = False
+                        while time.monotonic() - _wait_t0 < _w:
+                            await asyncio.sleep(
+                                min(2.0, max(0.4, _w - (time.monotonic() - _wait_t0)))
+                            )
+                            if (
+                                not _drifted
+                                and _hx is not None
+                                and time.monotonic() - _wait_t0 > _w * 0.5
+                            ):
+                                _drifted = True
+                                try:
+                                    await page.mouse.move(
+                                        _hx + random.uniform(-6.0, 6.0),
+                                        _hy + random.uniform(-6.0, 6.0),
+                                        steps=2,
+                                    )
+                                except Exception:
+                                    pass
+                            if follow_cap.inflight > 0:
+                                # Instagram prefetched while we rested: take it.
+                                await follow_cap.settle(
+                                    12.0, since=follow_cap.last_arrival
+                                )
+                        _collected |= set(follow_cap.names)
                     following_list = sorted(_collected)
+                    follow_cap.close()
                     if _stalled:
                         # The list stopped growing: no more data is coming
                         # (Instagram caps big lists). Publish the stopped state
@@ -1747,10 +2183,13 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 "fetched": _got,
                                 "expected": _exp,
                                 "pct": _pct,
+                                "pages": follow_cap.pages,
                                 "stalled": True,
                             }
                             _ST.phase_detail[monitor_name] = (
                                 f"list stopped at {_got}/{_exp} ({_pct}%) · "
+                                + f"{follow_cap.pages} pages · "
+                                + ("IG end signal · " if follow_cap.end_signal else "")
                                 + ("saving what we have…" if _pct >= 95
                                    else "too short to store · retry next cycle")
                             )
@@ -2059,6 +2498,8 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             "pic": (pic or "")[:1000],
             "following_list": following_list,
             "scroll_stalled": _stalled,
+            "follow_pages": follow_cap.pages,
+            "follow_end_signal": follow_cap.end_signal,
             "grid_posts": grid_posts,
             "grid_detail": grid_detail,
             "is_private": is_private,
@@ -2776,6 +3217,8 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     f"{tuname} · following list too short "
                                     f"({len(fresh_following)}/{total_fing or '?'}"
                                     + (f" · {_pct}%" if total_fing else "")
+                                    + (f" · {fb.get('follow_pages')} json pages"
+                                       if fb.get("follow_pages") else "")
                                     + (" · Instagram stopped sending names "
                                        "after 3 retries · no loader, no new names" if fb.get("scroll_stalled") else "")
                                     + " · not stored, retry next cycle"
@@ -2794,9 +3237,15 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     events_list.append(
                                         f"Following baseline: {len(fresh_users)} tracked "
                                         f"({total_fing} on page, {total_fing - len(fresh_users)} hidden by Instagram)"
+                                        + (f" · {fb.get('follow_pages')} json pages"
+                                           if fb.get("follow_pages") else "")
                                     )
                                 else:
-                                    events_list.append(f"Following baseline: {len(fresh_users)} tracked")
+                                    events_list.append(
+                                        f"Following baseline: {len(fresh_users)} tracked"
+                                        + (f" · {fb.get('follow_pages')} json pages"
+                                           if fb.get("follow_pages") else "")
+                                    )
                             else:
                                 prev_map = {l.followed_username.lower(): l for l in active_links}
                                 gone = [l for k, l in prev_map.items() if k not in fresh_users]
