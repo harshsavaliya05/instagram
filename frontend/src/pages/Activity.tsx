@@ -7,6 +7,7 @@ import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { api, ApiError } from "../api";
 import { cn } from "../lib/utils";
+import { useViewportWidth } from "../lib/useViewport";
 import { useDialog } from "../components/useDialog";
 
 const FILTERS = ["All", "New post", "New reel", "New story", "Deleted", "Username watch", "Profile update", "Following change"] as const;
@@ -139,9 +140,14 @@ export function Activity() {
   const [selected, setSelected] = useState<Row | null>(null);
   const dialog = useDialog(!!selected, () => setSelected(null), "Detection details");
   const [checked, setChecked] = useState(0);
+  const [picked, setPicked] = useState<Row[]>([]);
+  const [shown, setShown] = useState(100);
   const [rows, setRows] = useState<Row[]>([]);
   const [loadError, setLoadError] = useState("");
   const gridRef = useRef<AgGridReact<Row>>(null);
+  const vw = useViewportWidth();
+  const mobile = vw < 768;
+  const checkedCount = mobile ? picked.length : checked;
 
   useEffect(() => {
     let live = true;
@@ -173,6 +179,8 @@ export function Activity() {
             mediaUrl: r.media_url || undefined,
           }))
         );
+        setPicked([]);
+        setShown(100);
         setLoadError("");
       } catch (e) {
         if (!live) return;
@@ -201,8 +209,10 @@ export function Activity() {
   };
 
   const exportRows = () => {
-    const picked = gridRef.current?.api.getSelectedRows() ?? [];
-    const data = picked.length > 0 ? picked : rows;
+    const pickedRows = mobile
+      ? picked
+      : gridRef.current?.api.getSelectedRows() ?? [];
+    const data = pickedRows.length > 0 ? pickedRows : rows;
     downloadExcel(
       "activity-report.xlsx",
       "Activity",
@@ -213,14 +223,14 @@ export function Activity() {
 
   const cols = useMemo<ColDef<Row>[]>(
     () => [
-      { field: "account", headerName: "Account", sortable: true, filter: true, minWidth: 190 },
-      { field: "type", headerName: "Type", sortable: true, filter: true, cellRenderer: TypeBadge, minWidth: 140 },
-      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 1, minWidth: 260 },
-      { field: "date", headerName: "Date", sortable: true, filter: true, width: 125 },
-      { field: "detected", headerName: "Detected", sortable: true, width: 115 },
+      { field: "account", headerName: "Account", sortable: true, filter: true, flex: 1.1, minWidth: 100 },
+      { field: "type", headerName: "Type", sortable: true, filter: true, cellRenderer: TypeBadge, flex: 0.8, minWidth: 80, hide: vw < 900 },
+      { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 2.2, minWidth: 140 },
+      { field: "date", headerName: "Date", sortable: true, filter: true, flex: 0.7, minWidth: 70, hide: vw < 480 },
+      { field: "detected", headerName: "Detected", sortable: true, flex: 0.7, minWidth: 70, hide: vw < 900 },
       {
         headerName: "",
-        width: 70,
+        width: 44,
         sortable: false,
         filter: false,
         cellRenderer: (p: ICellRendererParams<Row>) => (
@@ -234,7 +244,7 @@ export function Activity() {
         ),
       },
     ],
-    []
+    [vw]
   );
 
   return (
@@ -338,11 +348,81 @@ export function Activity() {
           className="flex h-10 items-center gap-1.5 rounded-full bg-[#e60023] px-4 text-[14px] font-bold text-white hover:bg-[#cc001f]"
         >
           <Download size={14} /> Download Excel
-          {checked > 0 ? ` (${checked})` : ""}
+          {checkedCount > 0 ? ` (${checkedCount})` : ""}
         </button>
       </div>
 
       {rows.length > 0 ? (
+        mobile ? (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 px-1 text-[13px] font-semibold text-muted-foreground">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[#e60023]"
+                checked={picked.length > 0 && picked.length === rows.length}
+                onChange={(e) => setPicked(e.target.checked ? rows : [])}
+              />
+              Select all ({rows.length})
+            </label>
+            {rows.slice(0, shown).map((r) => {
+              const key = `${r.account}|${r.type}|${r.link}|${r.date}`;
+              const on = picked.some(
+                (p) => `${p.account}|${p.type}|${p.link}|${p.date}` === key
+              );
+              return (
+                <div
+                  key={key}
+                  className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4"
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 shrink-0 accent-[#e60023]"
+                    checked={on}
+                    onChange={() =>
+                      setPicked((p) =>
+                        on ? p.filter((x) => x !== r) : [...p, r]
+                      )
+                    }
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="break-all text-[15px] font-bold">{r.account}</span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                          TONES[r.type] ?? "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {r.type}
+                      </span>
+                    </div>
+                    <p className="mt-1 break-words text-[13px] text-muted-foreground">
+                      {r.detail}
+                    </p>
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      {r.date} · {r.detected}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelected(r)}
+                    title="View post"
+                    className="shrink-0 rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <Eye size={15} />
+                  </button>
+                </div>
+              );
+            })}
+            {shown < rows.length && (
+              <button
+                onClick={() => setShown((n) => n + 100)}
+                className="h-12 w-full rounded-2xl border border-border bg-card text-[14px] font-bold"
+              >
+                Show more ({rows.length - shown} left)
+              </button>
+            )}
+          </div>
+        ) : (
         <div className="rounded-2xl border border-border bg-card">
           <AgGridReact<Row>
             ref={gridRef}
@@ -361,6 +441,7 @@ export function Activity() {
             domLayout="autoHeight"
           />
         </div>
+        )
       ) : (
         <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           No activity in this range. Widen the dates or clear the search.

@@ -7,6 +7,7 @@ import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { useTheme } from "../theme";
 import { cn, plural } from "../lib/utils";
+import { useViewportWidth } from "../lib/useViewport";
 import { useDialog } from "../components/useDialog";
 
 const ROLE_TONE: Record<Role, string> = {
@@ -59,11 +60,18 @@ export function Team() {
   const [newPw, setNewPw] = useState("");
   const [err, setErr] = useState("");
   const gridRef = useRef<AgGridReact<CrmUser>>(null);
+  const vw = useViewportWidth();
+  const mobile = vw < 768;
+  const [picked, setPicked] = useState<string[]>([]);
   const addDialog = useDialog(showAdd, () => setShowAdd(false), "Add team member");
   const resetDialog = useDialog(showReset, () => setShowReset(false), "Reset password");
   const delDialog = useDialog(showDelete, () => setShowDelete(false), "Delete members");
 
-  const selected = () => gridRef.current?.api.getSelectedRows() ?? [];
+  const selected = () =>
+    mobile
+      ? users.filter((u) => picked.includes(u.username))
+      : gridRef.current?.api.getSelectedRows() ?? [];
+  const checkedCount = mobile ? picked.length : checked;
   // Never touch yourself; never disable/delete the last active super admin.
   const lastSuper = (u: CrmUser) =>
     u.role === "super_admin" &&
@@ -80,11 +88,11 @@ export function Team() {
 
   const cols = useMemo<ColDef<CrmUser>[]>(
     () => [
-      { field: "username", headerName: "Username", sortable: true, filter: true, flex: 1, minWidth: 220 },
-      { field: "role", headerName: "Role", sortable: true, filter: true, cellRenderer: RoleBadge, width: 200 },
-      { headerName: "Status", sortable: true, width: 170, cellRenderer: StatusBadge, valueGetter: (p) => (p.data?.active ? "Active" : "Disabled") },
+      { field: "username", headerName: "Username", sortable: true, filter: true, flex: 1.4, minWidth: 90 },
+      { field: "role", headerName: "Role", sortable: true, filter: true, cellRenderer: RoleBadge, flex: 0.9, minWidth: 80 },
+      { headerName: "Status", sortable: true, flex: 0.8, minWidth: 75, cellRenderer: StatusBadge, valueGetter: (p) => (p.data?.active ? "Active" : "Disabled") },
     ],
-    []
+    [vw]
   );
 
   const create = async () => {
@@ -139,7 +147,7 @@ export function Team() {
             onClick={exportRows}
             className="flex h-12 items-center gap-1.5 rounded-full border border-border bg-card px-5 text-[14px] font-bold hover:text-foreground"
           >
-            <Download size={15} /> Excel{checked > 0 ? ` (${checked})` : ""}
+            <Download size={15} /> Excel{checkedCount > 0 ? ` (${checkedCount})` : ""}
           </button>
           {isSuper && (
             <button
@@ -219,6 +227,63 @@ export function Team() {
       )}
 
       {rows.length > 0 ? (
+        mobile ? (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 px-1 text-[13px] font-semibold text-muted-foreground">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[#e60023]"
+                checked={picked.length > 0 && picked.length === rows.length}
+                onChange={(e) =>
+                  setPicked(e.target.checked ? rows.map((u) => u.username) : [])
+                }
+              />
+              Select all ({rows.length})
+            </label>
+            {rows.map((u) => (
+              <div
+                key={u.username}
+                className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4"
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 accent-[#e60023]"
+                  checked={picked.includes(u.username)}
+                  onChange={(e) =>
+                    setPicked((p) =>
+                      e.target.checked
+                        ? [...p, u.username]
+                        : p.filter((x) => x !== u.username)
+                    )
+                  }
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-bold">{u.username}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-bold",
+                        ROLE_TONE[u.role]
+                      )}
+                    >
+                      {ROLE_LABEL[u.role]}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-bold",
+                        u.active
+                          ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                          : "bg-red-500/10 text-[#9e0a0a] dark:text-red-400"
+                      )}
+                    >
+                      {u.active ? "Active" : "Disabled"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="rounded-2xl border border-border bg-card">
           <AgGridReact<CrmUser>
             ref={gridRef}
@@ -235,6 +300,7 @@ export function Team() {
             domLayout="autoHeight"
           />
         </div>
+        )
       ) : (
         <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           {q

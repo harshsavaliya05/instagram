@@ -58,10 +58,39 @@ body {
   overflow-x: clip;
 }
 
-/* The page itself never slides sideways on small screens. Wide data tables
-   (Activity / Watchlist grids) keep their own internal scroll instead. */
+/* The page itself never slides sideways on small screens. */
 main {
   overflow-x: clip;
+}
+
+/* No sideways slider anywhere: the data grids flex their columns to the
+   container, so a horizontal scrollbar only ever shows up when something is
+   mis-sized. Hide the bar on every device; the grid body still scrolls by
+   touch if a very narrow window ever needs it. */
+.ag-body-horizontal-scroll,
+.ag-body-horizontal-scroll-viewport {
+  display: none !important;
+  height: 0 !important;
+}
+
+/* Tablet-width grids: keep the pager on one readable row instead of letting
+   the page-size and row-summary blocks push it off the right edge. */
+@media (max-width: 900px) {
+  .ag-paging-panel {
+    height: auto !important;
+    min-height: 44px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 8px;
+    padding: 6px 8px;
+  }
+  .ag-paging-page-size,
+  .ag-paging-row-summary-panel {
+    display: none !important;
+  }
+  .ag-paging-button {
+    padding: 0 4px !important;
+  }
 }
 
 ::selection {
