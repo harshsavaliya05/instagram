@@ -46,9 +46,11 @@ the system is unhackable.
   returns short-lived HMAC-signed URLs (`e` + `s`); bare, tampered, expired and
   path-traversal requests are rejected. This includes login screenshots.
 - **Rate/size limits**: per-IP request and write limits, request-body cap, plus
-  the stricter login/weblogin throttles. The Docker deployment pins one API
-  worker because the general limiter is process-local; the login lock is shared
-  in Postgres.
+  the stricter login/weblogin throttles. The Docker nginx frontend also caps
+  `/api/auth/login` at 30 requests/minute per source (burst 15). The Docker
+  deployment pins one API worker because the general limiter is process-local;
+  the login lock is shared in Postgres. Behind Cloudflare, configure real-IP
+  handling first or every visitor will look like the Cloudflare edge IP.
 - **SSRF**: remote image/avatar fetches only allow public HTTPS hosts under
   `instagram.com`, `cdninstagram.com`, `fbcdn.net`, `facebook.com`. Every
   redirect hop is re-checked; loopback, private, link-local and metadata
