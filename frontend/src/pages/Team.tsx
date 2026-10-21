@@ -7,6 +7,7 @@ import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
 import { useTheme } from "../theme";
 import { cn, plural } from "../lib/utils";
+import { PASSWORD_RULE } from "../lib/password";
 import { useViewportWidth } from "../lib/useViewport";
 import { useDialog } from "../components/useDialog";
 
@@ -210,7 +211,12 @@ export function Team() {
             Enable selected
           </button>
           <button
-            onClick={() => resetTarget && setShowReset(true)}
+            onClick={() => {
+              if (!resetTarget) return;
+              setErr("");
+              setNewPw("");
+              setShowReset(true);
+            }}
             disabled={!resetTarget}
             className="h-10 rounded-full border border-border bg-card px-4 text-[13px] font-bold text-muted-foreground hover:text-foreground disabled:opacity-40"
           >
@@ -318,6 +324,7 @@ export function Team() {
             <div className="mt-4 space-y-3">
               <input value={nu} onChange={(e) => setNu(e.target.value)} placeholder="Username" className={input} />
               <input value={np} onChange={(e) => setNp(e.target.value)} type="password" placeholder="Password" className={input} />
+              <p className="text-[12px] leading-relaxed text-muted-foreground">{PASSWORD_RULE}</p>
               <div className="flex gap-2">
                 {(["super_admin", "manager", "employee"] as Role[]).map((r) => (
                   <button
@@ -360,6 +367,8 @@ export function Team() {
               placeholder="New password"
               className={`${input} mt-4`}
             />
+            <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{PASSWORD_RULE}</p>
+            {err && <p className="mt-2 text-[13px] font-medium text-[#9e0a0a] dark:text-red-400">{err}</p>}
             <div className="mt-5 flex gap-2">
               <button onClick={() => setShowReset(false)} className="h-12 flex-1 rounded-2xl bg-muted text-[14px] font-bold">
                 Cancel

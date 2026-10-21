@@ -10,9 +10,11 @@ export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  retryAfter?: number;
+  constructor(status: number, message: string, retryAfter?: number) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -244,11 +246,20 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
     let msg = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      if (typeof data?.detail === "string") msg = data.detail;
+      if (typeof data?.detail === "string") {
+        msg = data.detail;
+      } else if (Array.isArray(data?.detail)) {
+        // Pydantic validation errors: show the policy message, not a bare 422.
+        msg = data.detail
+          .map((d: any) => String(d?.msg ?? "").replace(/^Value error,\s*/i, ""))
+          .filter(Boolean)
+          .join(" ");
+      }
     } catch {
       /* keep default */
     }
-    throw new ApiError(res.status, msg);
+    const retryAfter = Number(res.headers.get("Retry-After")) || undefined;
+    throw new ApiError(res.status, msg, retryAfter);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

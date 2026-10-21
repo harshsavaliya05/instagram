@@ -16,8 +16,23 @@ export function Login() {
   const [busy, setBusy] = React.useState(false);
   const [capsOn, setCapsOn] = React.useState(false);
   const [clock, setClock] = React.useState("--:--:--");
+  // Survives a reload while the backend's 60-second lock is still active.
+  const [lockLeft, setLockLeft] = React.useState(() => {
+    const until = Number(localStorage.getItem("login-lock-until") || 0);
+    return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
+  });
+  const locked = lockLeft > 0;
   const userRef = React.useRef<HTMLInputElement>(null);
   const passRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (lockLeft <= 0) {
+      localStorage.removeItem("login-lock-until");
+      return;
+    }
+    const id = setInterval(() => setLockLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [lockLeft]);
 
   React.useEffect(() => {
     const tick = () =>
@@ -35,7 +50,7 @@ export function Login() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || locked) return;
     const name = username.trim();
     if (!name || !password) {
       setError("Enter both username and password to continue.");
@@ -45,11 +60,24 @@ export function Login() {
     setBusy(true);
     setError("");
     try {
-      if (await login(name, password)) {
+      const result = await login(name, password);
+      if (result.ok) {
+        localStorage.removeItem("login-lock-until");
         navigate("/", { replace: true });
         return;
       }
-      setError("Wrong username or password, or the server is unreachable.");
+      if (result.retryAfter) {
+        const secs = Math.max(1, Math.ceil(result.retryAfter));
+        localStorage.setItem(
+          "login-lock-until",
+          String(Date.now() + secs * 1000),
+        );
+        setLockLeft(secs);
+        setError("");
+        setPassword("");
+        return;
+      }
+      setError(result.message);
       passRef.current?.focus();
       passRef.current?.select();
     } finally {
@@ -112,9 +140,9 @@ export function Login() {
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={64}
-                  disabled={busy}
-                  aria-invalid={Boolean(error && !username.trim())}
-                  aria-describedby={error ? "login-error" : undefined}
+                  disabled={busy || locked}
+                  aria-invalid={Boolean((error && !username.trim()) || locked)}
+                  aria-describedby={locked ? "login-lock" : error ? "login-error" : undefined}
                 />
               </div>
             </div>
@@ -136,11 +164,11 @@ export function Login() {
                   aria-label="Password"
                   autoComplete="current-password"
                   maxLength={128}
-                  disabled={busy}
-                  aria-invalid={Boolean(error && !password)}
+                  disabled={busy || locked}
+                  aria-invalid={Boolean((error && !password) || locked)}
                   aria-describedby={
                     [
-                      error ? "login-error" : null,
+                      locked ? "login-lock" : error ? "login-error" : null,
                       capsOn && password ? "login-caps" : null,
                     ]
                       .filter(Boolean)
@@ -161,11 +189,24 @@ export function Login() {
             {capsOn && password && !show ? (
               <p id="login-caps" className="kv3-caps">caps-lock is on.</p>
             ) : null}
-            {error ? (
+            {locked ? (
+              <p id="login-lock" role="alert" aria-live="polite" className="kv3-err">
+                Too many wrong attempts. Try again in {lockLeft}s.
+              </p>
+            ) : error ? (
               <p id="login-error" role="alert" className="kv3-err">{error}</p>
             ) : null}
-            <button className="kv3-btn" type="submit" disabled={busy} aria-busy={busy}>
-              {busy ? "[ WORKING ]" : "[ EXECUTE LOGIN ]"}
+            <button
+              className="kv3-btn"
+              type="submit"
+              disabled={busy || locked}
+              aria-busy={busy}
+            >
+              {locked
+                ? `[ LOCKED · ${lockLeft}s ]`
+                : busy
+                  ? "[ WORKING ]"
+                  : "[ EXECUTE LOGIN ]"}
             </button>
             {DEMO_MODE ? (
               // The demo is a public page with no server, so its account is

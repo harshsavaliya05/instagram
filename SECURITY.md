@@ -7,8 +7,13 @@ the system is unhackable.
 ## Enforced
 
 - **Auth**: bcrypt passwords, HS256 JWTs with `exp`/`sub`/`ver`, Bearer only.
-  Login is throttled per IP and per username, and unknown usernames pay the same
-  bcrypt cost so timing does not reveal whether an account exists.
+  New/reset app passwords must be at least 8 characters with 1 uppercase letter,
+  1 number and 1 special character. Unknown usernames pay the same bcrypt cost
+  so timing does not reveal whether an account exists.
+- **Login lockout**: 3 wrong attempts lock that IP and username for 60 seconds.
+  The API returns `429` + `Retry-After`, and the login page disables the form and
+  shows a live countdown (persisted across a reload). A correct password is also
+  refused during the lock.
 - **Revocation**: `users.token_version` is bumped on password reset; every JWT
   minted before the reset is rejected by `current_user`.
 - **Roles**: watchlist, monitor sessions, schedule and team management writes are

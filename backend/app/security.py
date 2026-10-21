@@ -1,6 +1,8 @@
 import datetime as dt
 import hashlib
 import hmac
+import math
+import threading
 import time
 from collections import defaultdict
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -92,6 +94,68 @@ def throttle_ok(ip: str) -> bool:
 
 def throttle_hit(ip: str) -> None:
     _attempts[ip].append(time.time())
+
+
+# Login lockout: exactly 3 wrong tries, then all logins from that IP/account are
+# refused for 60 seconds. Counters reset when the timer expires, so the next
+# cycle gets another 3 tries instead of locking on the first typo.
+LOGIN_MAX_FAILURES = 3
+LOGIN_LOCK_SEC = 60
+_login_failures: dict[str, tuple[int, float, float]] = {}  # count, lock_until, last_fail
+_login_lock = threading.Lock()
+
+
+def _login_entry(key: str, now: float) -> tuple[int, float]:
+    entry = _login_failures.get(key)
+    if entry is None:
+        return 0, 0.0
+    count, lock_until, last_fail = entry
+    if (lock_until and lock_until <= now) or (not lock_until and now - last_fail >= 600):
+        _login_failures.pop(key, None)
+        return 0, 0.0
+    return count, lock_until
+
+
+def login_wait_seconds(keys: tuple[str, ...]) -> int:
+    now = time.monotonic()
+    with _login_lock:
+        wait = 0
+        for key in keys:
+            _, lock_until = _login_entry(key, now)
+            if lock_until > now:
+                wait = max(wait, int(math.ceil(lock_until - now)))
+        return wait
+
+
+def login_failed(keys: tuple[str, ...]) -> tuple[int, int]:
+    """Record one wrong try. Returns (lock_seconds, attempts_left)."""
+    now = time.monotonic()
+    with _login_lock:
+        counts = []
+        for key in keys:
+            count, lock_until = _login_entry(key, now)
+            count += 1
+            if count >= LOGIN_MAX_FAILURES:
+                lock_until = now + LOGIN_LOCK_SEC
+            _login_failures[key] = (count, lock_until, now)
+            counts.append(count)
+        if len(_login_failures) > 1000:
+            for key in [k for k, (_, until, last) in _login_failures.items()
+                        if (until and until <= now) or (not until and now - last >= 600)]:
+                _login_failures.pop(key, None)
+        wait = 0
+        for key in keys:
+            _, lock_until = _login_entry(key, now)
+            if lock_until > now:
+                wait = max(wait, int(math.ceil(lock_until - now)))
+        left = max(0, LOGIN_MAX_FAILURES - max(counts))
+        return wait, left
+
+
+def login_succeeded(keys: tuple[str, ...]) -> None:
+    with _login_lock:
+        for key in keys:
+            _login_failures.pop(key, None)
 
 
 def client_ip(request) -> str:

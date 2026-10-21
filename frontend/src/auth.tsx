@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, demoLogin } from "./api";
+import { passwordProblem } from "./lib/password";
 
 export type Role = "super_admin" | "manager" | "employee";
 
@@ -15,12 +16,16 @@ export type NewMember = {
   role: Role;
 };
 
+export type LoginResult =
+  | { ok: true }
+  | { ok: false; message: string; retryAfter?: number };
+
 type AuthState = {
   token: string | null;
   currentUser: CrmUser | null;
   users: CrmUser[];
   loading: boolean;
-  login: (username: string, password: string) => Promise<boolean>;
+  login: (username: string, password: string) => Promise<LoginResult>;
   logout: () => void;
   refreshUsers: () => Promise<void>;
   addUser: (u: NewMember) => Promise<string | null>;
@@ -34,7 +39,7 @@ const AuthContext = createContext<AuthState>({
   currentUser: null,
   users: [],
   loading: true,
-  login: async () => false,
+  login: async () => ({ ok: false, message: "Unavailable" }),
   logout: () => {},
   refreshUsers: async () => {},
   addUser: async () => "Unavailable",
@@ -131,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token, loadMe, refreshUsers]);
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string): Promise<LoginResult> => {
     try {
       if (import.meta.env.VITE_DEMO_MODE === "true") {
         const out = await demoLogin(username, password);
@@ -140,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(out.token);
         setCurrentUser({ username: out.user.username, role: out.user.role, active: true });
         await refreshUsers();
-        return true;
+        return { ok: true };
       }
       const out = await api<{ access_token: string; username: string; role: Role }>(
         "/auth/login",
@@ -151,9 +156,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(out.access_token);
       const me = await loadMe();
       if (me?.role === "super_admin") await refreshUsers();
-      return true;
-    } catch {
-      return false;
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.status === 429) {
+          return {
+            ok: false,
+            message: e.message,
+            retryAfter: e.retryAfter ?? 60,
+          };
+        }
+        if (e.status === 401) return { ok: false, message: e.message };
+      }
+      return { ok: false, message: "Server unreachable. Please try again." };
     }
   };
 
@@ -163,7 +178,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!needSuper) return "Not allowed for this role.";
     const name = u.username.trim().toLowerCase();
     if (!name || !u.password) return "Username and password are required.";
-    if (u.password.length < 8) return "Password must be at least 8 characters.";
+    const problem = passwordProblem(u.password);
+    if (problem) return problem;
     try {
       await api("/users", { method: "POST", body: { username: name, password: u.password, role: u.role } });
       await refreshUsers();
@@ -190,6 +206,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetPassword = async (username: string, password: string): Promise<string | null> => {
     if (!needSuper) return "Not allowed for this role.";
     if (!password) return "Password is required.";
+    const problem = passwordProblem(password);
+    if (problem) return problem;
     try {
       await api(`/users/${encodeURIComponent(username)}/password`, {
         method: "PATCH",

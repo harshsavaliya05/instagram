@@ -10,9 +10,17 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.routers.data import _date, _like
-from app.schemas import MonitorCreate, ScheduleIn, clean_username
+from app.schemas import (
+    MonitorCreate,
+    ScheduleIn,
+    clean_username,
+    validate_password_strength,
+)
 from app.scraper.media_store import is_safe_remote_url
 from app.security import (
+    login_failed,
+    login_succeeded,
+    login_wait_seconds,
     make_token,
     media_signature,
     rate_ok,
@@ -97,6 +105,32 @@ def test_monitor_name_validation():
             pass
         else:
             raise AssertionError(f"accepted invalid monitor name {bad!r}")
+
+
+def test_password_strength_policy():
+    assert validate_password_strength("Strong1!") == "Strong1!"
+    for bad in ("short1!", "alllower1!", "NoNumber!", "NoSpecial1", "Abcdefg1 "):
+        try:
+            validate_password_strength(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted weak password {bad!r}")
+
+
+def test_login_locks_after_three_failures():
+    keys = ("unit-ip", "unit-user")
+    login_succeeded(keys)
+    assert login_wait_seconds(keys) == 0
+    wait, left = login_failed(keys)
+    assert (wait, left) == (0, 2)
+    wait, left = login_failed(keys)
+    assert (wait, left) == (0, 1)
+    wait, left = login_failed(keys)
+    assert wait > 0 and left == 0
+    assert login_wait_seconds(keys) > 0
+    login_succeeded(keys)
+    assert login_wait_seconds(keys) == 0
 
 
 def test_query_helpers():

@@ -5,6 +5,22 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 Role = Literal["super_admin", "manager", "employee"]
 USERNAME_RE = re.compile(r"^[a-z0-9_.]{1,64}$")
+PASSWORD_RULE = (
+    "Password must be at least 8 characters and include 1 uppercase letter, "
+    "1 number and 1 special character."
+)
+
+
+def validate_password_strength(v: str) -> str:
+    if len(v) < 8:
+        raise ValueError("Password must be at least 8 characters.")
+    if not re.search(r"[A-Z]", v):
+        raise ValueError("Password must include at least 1 uppercase letter.")
+    if not re.search(r"\d", v):
+        raise ValueError("Password must include at least 1 number.")
+    if not re.search(r"[^A-Za-z0-9\s]", v):
+        raise ValueError("Password must include at least 1 special character.")
+    return v
 
 
 def clean_username(v: str) -> str:
@@ -39,17 +55,13 @@ class UserCreate(BaseModel):
     role: Literal["super_admin", "manager", "employee"] = "manager"
 
     _u = field_validator("username")(lambda v: clean_username(v))
+    _pw = field_validator("password")(validate_password_strength)
 
 
 class PasswordReset(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
-    @field_validator("password")
-    @classmethod
-    def not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Password cannot be blank.")
-        return v
+    _pw = field_validator("password")(validate_password_strength)
 
 
 class TargetCreate(BaseModel):

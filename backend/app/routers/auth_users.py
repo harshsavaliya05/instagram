@@ -9,9 +9,10 @@ from ..security import (
     burn_password_check,
     client_ip,
     hash_password,
+    login_failed,
+    login_succeeded,
+    login_wait_seconds,
     make_token,
-    throttle_hit,
-    throttle_ok,
     verify_password,
 )
 
@@ -22,20 +23,53 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
     ip = client_ip(request)
     username = body.username.strip().lower()[:64]
-    if not throttle_ok(ip) or not throttle_ok(f"user:{username}"):
-        raise HTTPException(429, "Too many attempts. Try again in 10 minutes.")
+    keys = (f"login-ip:{ip}", f"login-user:{username}")
+
+    wait = login_wait_seconds(keys)
+    if wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many wrong attempts. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+
     user = db.query(models.User).filter_by(username=username).first()
     if user is None:
         # Same work as a real wrong-password check, so response timing does not
         # tell an attacker whether the username exists.
         burn_password_check(body.password)
-        throttle_hit(ip)
-        throttle_hit(f"user:{username}")
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password.")
-    if not user.active or not verify_password(body.password, user.password_hash):
-        throttle_hit(ip)
-        throttle_hit(f"user:{username}")
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password.")
+        wait, left = login_failed(keys)
+        if wait:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"Too many wrong attempts. Try again in {wait} seconds.",
+                headers={"Retry-After": str(wait)},
+            )
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            f"Wrong username or password. {left} {'attempt' if left == 1 else 'attempts'} left.",
+        )
+
+    valid = verify_password(body.password, user.password_hash)
+    if not user.active or not valid:
+        wait, left = login_failed(keys)
+        if wait:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"Too many wrong attempts. Try again in {wait} seconds.",
+                headers={"Retry-After": str(wait)},
+            )
+        if user.active:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                f"Wrong password. {left} {'attempt' if left == 1 else 'attempts'} left.",
+            )
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            f"Wrong username or password. {left} {'attempt' if left == 1 else 'attempts'} left.",
+        )
+
+    login_succeeded(keys)
     return schemas.TokenOut(
         access_token=make_token(user.username, user.role, user.token_version or 0),
         username=user.username,
