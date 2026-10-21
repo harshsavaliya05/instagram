@@ -146,3 +146,24 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="")
+
+
+class LoginAttempt(Base):
+    """Persistent login lock state, shared by every app process.
+
+    The old in-memory counters disappeared on restart and were not shared
+    between workers. Rows are keyed by ``login-user:<name>`` and
+    ``login-ip:<address>`` so a username lock follows the account across
+    devices, while the IP row remains a second backstop.
+    """
+
+    __tablename__ = "login_attempts"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_failure: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )

@@ -43,6 +43,11 @@ class Settings(BaseSettings):
         """
         if self.JWT_SECRET.strip():
             return self.JWT_SECRET.strip()
+        if self.is_production:
+            # Never generate an ephemeral secret in production: it invalidates
+            # every session on restart and makes multi-container deploys
+            # disagree about token signatures.
+            raise RuntimeError("JWT_SECRET must be set in production.")
         from pathlib import Path
 
         path = Path(__file__).resolve().parent.parent / ".jwt_secret"
@@ -86,6 +91,26 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV.strip().lower() in ("production", "prod")
+
+    def validate_production(self) -> None:
+        """Fail at startup instead of running with an insecure default."""
+        if not self.is_production:
+            return
+        if self.DEBUG:
+            raise RuntimeError("DEBUG must be false when APP_ENV=production.")
+        secret = self.JWT_SECRET.strip()
+        if len(secret) < 32 or secret.lower() in {
+            "secret", "change-me", "changeme", "your-secret", "test"
+        }:
+            raise RuntimeError(
+                "JWT_SECRET must be a random value of at least 32 characters in production."
+            )
+        if not self.hosts_list:
+            raise RuntimeError(
+                "ALLOWED_HOSTS must list the public hostname(s) in production."
+            )
+        # Triggers the explicit-origin check (wildcard is refused).
+        self.cors_list
 
     class Config:
         env_file = ".env"

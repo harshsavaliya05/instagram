@@ -19,7 +19,13 @@ db = SessionLocal()
 if not db.query(User).filter_by(username="harsh").first():
     import os
 
-    password = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(12)
+    from .schemas import validate_password_strength
+
+    password = os.environ.get("ADMIN_PASSWORD") or (secrets.token_urlsafe(18) + "Aa1!")
+    try:
+        validate_password_strength(password)
+    except ValueError as exc:
+        raise SystemExit(f"ADMIN_PASSWORD rejected: {exc}") from exc
     db.add(
         User(
             username="harsh",

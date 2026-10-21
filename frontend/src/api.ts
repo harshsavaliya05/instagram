@@ -220,7 +220,8 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
 
   // ── Real backend ────────────────────────────────────────────────────
   const token = localStorage.getItem("crm-token");
-  const url = new URL(BASE + path);
+  // Docker serves the API same-origin under /api, so BASE may be relative.
+  const url = new URL(BASE + path, window.location.origin);
   if (opts.params) {
     for (const [k, v] of Object.entries(opts.params)) {
       if (v !== "" && v !== undefined) url.searchParams.set(k, String(v));

@@ -1,4 +1,7 @@
 # secrets + local runtime data (never commit)
+/.env
+/.env.*
+!/.env.docker.example
 backend/.env
 backend/.jwt_secret
 backend/.sessions/

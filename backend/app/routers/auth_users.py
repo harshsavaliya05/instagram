@@ -4,14 +4,12 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..db import get_db
 from ..deps import current_user, require_roles
+from ..login_guard import login_failed, login_succeeded, login_wait_seconds
 from ..security import (
     audit,
     burn_password_check,
     client_ip,
     hash_password,
-    login_failed,
-    login_succeeded,
-    login_wait_seconds,
     make_token,
     verify_password,
 )
@@ -28,7 +26,7 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
     # one account lock that account for 60 seconds even from another device.
     # The IP key is a second backstop for username spraying.
     keys = (f"login-ip:{ip}", f"login-user:{username}")
-    wait = login_wait_seconds(keys)
+    wait = login_wait_seconds(db, keys)
     if wait:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -41,7 +39,7 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
         # Same work as a real wrong-password check, so response timing does not
         # tell an attacker whether the username exists.
         burn_password_check(body.password)
-        wait, left = login_failed(keys)
+        wait, left = login_failed(db, keys)
         if wait:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
@@ -55,7 +53,7 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
 
     valid = verify_password(body.password, user.password_hash)
     if not user.active or not valid:
-        wait, left = login_failed(keys)
+        wait, left = login_failed(db, keys)
         if wait:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
@@ -72,7 +70,7 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
             f"Wrong username or password. {left} {'attempt' if left == 1 else 'attempts'} left.",
         )
 
-    login_succeeded(keys)
+    login_succeeded(db, keys)
     return schemas.TokenOut(
         access_token=make_token(user.username, user.role, user.token_version or 0),
         username=user.username,

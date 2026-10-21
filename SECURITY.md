@@ -12,7 +12,9 @@ the system is unhackable.
   so timing does not reveal whether an account exists.
 - **Login lockout**: 3 wrong attempts lock that username globally for 60
   seconds, plus the source IP as a backstop. The username lock is not tied to an
-  IP or device, so using another browser/device does not reset it. The API
+  IP or device, so using another browser/device does not reset it. State lives
+  in the Postgres `login_attempts` table with `SELECT ... FOR UPDATE`, so a
+  backend restart or a second worker does not clear/inflate the counter. The API
   returns `429` + `Retry-After`, and the login page disables the form and shows
   a live countdown (persisted across a reload). A correct password is also
   refused during the lock.
@@ -24,15 +26,17 @@ the system is unhackable.
   returns short-lived HMAC-signed URLs (`e` + `s`); bare, tampered, expired and
   path-traversal requests are rejected. This includes login screenshots.
 - **Rate/size limits**: per-IP request and write limits, request-body cap, plus
-  the stricter login/weblogin throttles.
+  the stricter login/weblogin throttles. The Docker deployment pins one API
+  worker because the general limiter is process-local; the login lock is shared
+  in Postgres.
 - **SSRF**: remote image/avatar fetches only allow public HTTPS hosts under
   `instagram.com`, `cdninstagram.com`, `fbcdn.net`, `facebook.com`. Every
   redirect hop is re-checked; loopback, private, link-local and metadata
   addresses are refused. Response size is capped and media is re-encoded.
 - **Headers**: `nosniff`, `DENY` framing, no-referrer, Permissions-Policy, COOP,
   API CSP `default-src 'none'`, `no-store` on API responses. Production adds HSTS
-  when the request is HTTPS. The static frontend ships a Cloudflare `_headers`
-  CSP/HSTS policy.
+  when the request is HTTPS. The Docker nginx frontend sets a restrictive CSP and
+  security headers; the Cloudflare demo build ships the equivalent `_headers`.
 - **Input validation**: usernames, monitor names, schedule times/gaps, passwords
   and query filters are validated server-side. Validation errors never echo the
   submitted value, so passwords cannot bounce back in a response or log.
@@ -48,20 +52,26 @@ the system is unhackable.
 ## Production checklist
 
 1. Set `APP_ENV=production`, `DEBUG=false`, and explicit `CORS_ORIGINS`.
-2. Set `ALLOWED_HOSTS` to the real hostnames.
+2. Set `ALLOWED_HOSTS` to the real hostnames. Startup now refuses production
+   with an empty host list, weak/short `JWT_SECRET`, `DEBUG=true`, or wildcard
+   CORS.
 3. Set `TRUST_PROXY=true` **only** behind a proxy you control that overwrites
-   `X-Forwarded-For` / `X-Forwarded-Proto`; enforce HTTPS at that proxy.
+   `X-Forwarded-For` / `X-Forwarded-Proto`; enforce HTTPS at that proxy. The
+   Docker nginx config overwrites `X-Forwarded-For` with `$remote_addr`.
 4. Generate a long random `JWT_SECRET`; changing it invalidates all tokens and
    media links. Rotate it if it was ever exposed.
 5. Rotate the Instagram/HF/DB credentials that have appeared in deploy files or
    URLs. Never commit `.env`, `.sessions`, `.login-profiles` or media.
-6. Run a single API worker (the rate limiter is in-process) or move limits to
-   Redis before scaling out.
+6. Run a single API worker (the general rate limiter is in-process) or move that
+   limiter to Redis before scaling out. The login lock is DB-backed already.
 7. Back up Postgres before schema changes. `ensure_schema` performs additive
-   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` only.
+   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` only; `login_attempts` is created
+   by `create_all` on startup.
 8. Keep `/docs` disabled in production (automatic when `APP_ENV=production`).
-9. Review the Instagram automation against Instagram's Terms of Use and local
-   law. This app automates a logged-in account and is inherently policy-risky.
+9. Use `docker compose` from `DOCKER.md`: only nginx is published; Postgres and
+   the API stay on the private network, and the backend runs as non-root.
+10. Review the Instagram automation against Instagram's Terms of Use and local
+    law. This app automates a logged-in account and is inherently policy-risky.
 
 ## Known limitations
 
@@ -71,11 +81,13 @@ the system is unhackable.
 - JWTs live in `localStorage`. CSP, React escaping and `safeHref` reduce XSS
   impact, but a successful same-origin XSS could still read the token. A
   same-site HttpOnly cookie + CSRF token would be stronger; it is a larger change.
-- Rate limits are per process and in memory; restarting clears them and multiple
-  workers do not share counters.
+- General API rate limits are per process and in memory; restarting clears them
+  and multiple workers do not share counters. The 3-attempt login lock is
+  persistent in Postgres and shared across workers.
 - The username lock is intentionally global, so an attacker who knows a
   username can keep that account locked for 60 seconds at a time (a small
-  denial-of-service trade-off). It is in-memory, so a server restart clears it.
+  denial-of-service trade-off). A successful login clears both username and IP
+  counters.
 - `xlsx` has an unfixed upstream advisory. This app only writes exports and never
   parses uploaded spreadsheets, so the vulnerable read paths are not reachable.
 - The app is single-tenant by design. Postgres RLS is not used; application-level

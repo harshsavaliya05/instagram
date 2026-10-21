@@ -1,0 +1,13 @@
+.env
+.env.*
+.jwt_secret
+.venv/
+media/
+.sessions/
+.login-profiles/
+tests/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.log
+.scheduler.lock

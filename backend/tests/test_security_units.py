@@ -7,8 +7,12 @@ or without pytest: .venv/bin/python tests/test_security_units.py
 import time
 
 from pydantic import ValidationError
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
+from app import models
 from app.config import Settings
+from app.login_guard import login_failed, login_succeeded, login_wait_seconds
 from app.routers.data import _date, _like
 from app.schemas import (
     MonitorCreate,
@@ -18,9 +22,6 @@ from app.schemas import (
 )
 from app.scraper.media_store import is_safe_remote_url
 from app.security import (
-    login_failed,
-    login_succeeded,
-    login_wait_seconds,
     make_token,
     media_signature,
     rate_ok,
@@ -118,29 +119,37 @@ def test_password_strength_policy():
             raise AssertionError(f"accepted weak password {bad!r}")
 
 
-def test_login_locks_after_three_failures():
-    keys = ("unit-ip", "unit-user")
-    login_succeeded(keys)
-    assert login_wait_seconds(keys) == 0
-    wait, left = login_failed(keys)
-    assert (wait, left) == (0, 2)
-    wait, left = login_failed(keys)
-    assert (wait, left) == (0, 1)
-    wait, left = login_failed(keys)
-    assert wait > 0 and left == 0
-    assert login_wait_seconds(keys) > 0
-    login_succeeded(keys)
-    assert login_wait_seconds(keys) == 0
+def test_login_lock_persists_and_is_shared_across_ips_and_workers():
+    """SQLite exercises the same transaction code as Postgres.
 
-
-def test_username_lock_is_shared_across_ips_and_devices():
+    A brand-new Session represents a restarted process / second worker: the
+    lock must still be there, and a different IP must not clear a username lock.
+    """
+    engine = create_engine("sqlite:///:memory:")
+    models.LoginAttempt.__table__.create(engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
     user_key = f"login-user:unit-{time.time()}"
-    for ip in ("10.0.0.1", "10.0.0.2", "10.0.0.3"):
-        wait, _ = login_failed((f"login-ip:{ip}", user_key))
-    # Same username from a brand-new IP/device is still locked.
-    assert login_wait_seconds(("login-ip:10.0.0.99", user_key)) > 0
-    login_succeeded((user_key,))
-    assert login_wait_seconds((user_key,)) == 0
+    keys = ("login-ip:10.0.0.1", user_key)
+    try:
+        assert login_wait_seconds(db, keys) == 0
+        wait, left = login_failed(db, keys)
+        assert (wait, left) == (0, 2)
+        wait, left = login_failed(db, keys)
+        assert (wait, left) == (0, 1)
+        wait, left = login_failed(db, keys)
+        assert wait > 0 and left == 0
+
+        db.close()
+        db = Session()  # simulated restart / another app worker
+        assert login_wait_seconds(db, keys) > 0
+        assert login_wait_seconds(db, ("login-ip:10.0.0.99", user_key)) > 0
+
+        login_succeeded(db, keys)
+        assert login_wait_seconds(db, keys) == 0
+    finally:
+        db.close()
+        engine.dispose()
 
 
 def test_query_helpers():
@@ -156,6 +165,29 @@ def test_production_wildcard_cors_fails_closed():
         pass
     else:
         raise AssertionError("wildcard CORS accepted in production")
+
+
+def test_production_requires_strong_secret_and_hosts():
+    weak = Settings(APP_ENV="production", JWT_SECRET="short", ALLOWED_HOSTS="crm.example")
+    try:
+        weak.validate_production()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("weak production JWT_SECRET accepted")
+
+    no_hosts = Settings(
+        APP_ENV="production",
+        JWT_SECRET="x" * 48,
+        ALLOWED_HOSTS="",
+        CORS_ORIGINS="https://crm.example",
+    )
+    try:
+        no_hosts.validate_production()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("empty ALLOWED_HOSTS accepted in production")
 
 
 if __name__ == "__main__":
