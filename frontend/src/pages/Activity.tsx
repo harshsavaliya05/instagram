@@ -87,7 +87,11 @@ function ViewButton({ onOpen }: { onOpen: () => void }) {
     <>
       <button
         type="button"
-        onClick={onOpen}
+        onClick={() => {
+          setTip(null);
+          onOpen();
+        }}
+        onPointerDown={() => setTip(null)}
         aria-label="View post"
         onMouseEnter={(e) => showTip(e.currentTarget)}
         onMouseLeave={() => setTip(null)}
