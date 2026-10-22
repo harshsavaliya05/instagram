@@ -545,6 +545,14 @@ class _FollowCapture:
         self.pages = 0
         self.has_next: bool | None = None  # None = no list payload seen yet
         self.end_signal = False
+        # A single "no more pages" is not proof: Instagram sends stray
+        # one-item REST bodies mid-pagination that claim has_more=false while
+        # the dialog's GraphQL paging is still open (diamond.dealer stopped at
+        # 1368/2006 this way). Two independent "no"s are required.
+        self.end_hits = 0
+        # Profile's own following count, when known: a single "no more" is
+        # trustworthy once we already hold ~all of it.
+        self.expected = 0
         self.inflight = 0
         self.requests = 0
         self.arrivals = 0
@@ -628,13 +636,11 @@ class _FollowCapture:
                             self.pages += 1
                             self.arrivals += 1
                             self.last_arrival = time.monotonic()
-                            if has_next is not None:
-                                self.has_next = has_next
-                                if has_next is False:
-                                    self.end_signal = True
+                            self._note_next(has_next, added)
                             self._log(
                                 f"page {self.pages} · +{added} · total {len(self.names)}"
                                 + (f" · has_next={has_next}" if has_next is not None else "")
+                                + (f" · end={self.end_hits}" if has_next is False else "")
                             )
                         else:
                             self.last_reason = "json without follow nodes"
@@ -654,18 +660,56 @@ class _FollowCapture:
                             self.pages += 1
                             self.arrivals += 1
                             self.last_arrival = time.monotonic()
-                            if has_next is not None:
-                                self.has_next = has_next
-                                if has_next is False:
-                                    self.end_signal = True
+                            size = len(data.get("users") or [])
+                            self._note_next(has_next, added, rest=True, size=size)
                             self._log(
                                 f"page {self.pages} (rest) · +{added} · total {len(self.names)}"
+                                + (f" · users={size}" if size else "")
+                                + (f" · has_next={has_next}" if has_next is not None else "")
+                                + (f" · end={self.end_hits}" if has_next is False else "")
                             )
         except Exception as exc:
             self.last_reason = f"{type(exc).__name__}: {exc}"
         finally:
             if self.inflight > 0:
                 self.inflight -= 1
+
+    def _note_next(
+        self,
+        has_next: bool | None,
+        added: int,
+        rest: bool = False,
+        size: int = 0,
+    ) -> None:
+        """Record Instagram's "has more pages?" flag without believing one
+        lone "no".
+
+        Real end: the dialog's own pager keeps returning has_next=false.
+        Fake end: a stray 1-user REST body (or a throttled retry) claims
+        has_more=false while GraphQL paging is still live. Only a second,
+        independent "no" closes the list; anything that says "yes" resets the
+        confirmation, so a resumed list keeps going.
+        """
+        if has_next is None:
+            return
+        if has_next:
+            self.has_next = True
+            self.end_hits = 0
+            return
+        self.has_next = False
+        if rest and size < 10 and added <= 1:
+            # Cannot be the dialog's real tail while the count says thousands
+            # remain; treat it as noise instead of the end of the world.
+            self.last_reason = f"ignored stray REST end ({size} users)"
+            return
+        self.end_hits += 1
+        # Already holding (almost) the whole list: this "no" is the real tail,
+        # no need to make a small account sit through extra retries.
+        if self.expected and len(self.names) >= self.expected * 0.95:
+            self.end_signal = True
+            return
+        if self.end_hits >= 2:
+            self.end_signal = True
 
     def _extract(self, data, root_follow: bool = False) -> bool | None:
         """Walk a JSON body, keep only nodes inside the follow edges."""
@@ -750,11 +794,9 @@ class _FollowCapture:
         before = len(self.names)
         for t in blobs or []:
             try:
+                _before = len(self.names)
                 has_next = self._extract(json.loads(t))
-                if has_next is not None:
-                    self.has_next = has_next
-                    if has_next is False:
-                        self.end_signal = True
+                self._note_next(has_next, len(self.names) - _before)
             except Exception:
                 continue
         added = len(self.names) - before
@@ -1901,6 +1943,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
             expected_following = 0
         if _pre.get("following", 0) > 0:
             expected_following = _pre["following"]
+        follow_cap.expected = int(expected_following or 0)
 
         # Count-first gate: same count + baseline on file = the dialog is
         # never even opened. Private accounts are never touched either.
