@@ -695,19 +695,31 @@ class _FollowCapture:
         if has_next:
             self.has_next = True
             self.end_hits = 0
+            self.end_signal = False   # list resumed: a past "no" is void
             return
         self.has_next = False
+        # Already holding (almost) the whole list: this "no" is the real tail,
+        # no need to make an account sit through extra retries. Checked first
+        # so a genuine 98% tail is still accepted in one beat.
+        if self.expected and len(self.names) >= self.expected * 0.95:
+            self.end_hits += 1
+            self.end_signal = True
+            self._log(
+                f"end accepted at {len(self.names)}/{self.expected} · "
+                f"{'rest' if rest else 'json'} · +{added}"
+            )
+            return
         if rest and size < 10 and added <= 1:
             # Cannot be the dialog's real tail while the count says thousands
             # remain; treat it as noise instead of the end of the world.
             self.last_reason = f"ignored stray REST end ({size} users)"
+            self._log(f"ignored stray REST end · users={size} · +{added}")
             return
         self.end_hits += 1
-        # Already holding (almost) the whole list: this "no" is the real tail,
-        # no need to make a small account sit through extra retries.
-        if self.expected and len(self.names) >= self.expected * 0.95:
-            self.end_signal = True
-            return
+        self._log(
+            f"end claim {self.end_hits} · {'rest' if rest else 'json'} · +{added}"
+            + (f" · users={size}" if size else "")
+        )
         if self.end_hits >= 2:
             self.end_signal = True
 
@@ -911,6 +923,42 @@ async def _dlg_dom_names(page) -> set[str]:
     if not isinstance(got, dict):
         return set()
     return {str(x).strip().lower() for x in (got.get("names") or []) if x}
+
+
+async def _open_follow_dialog(page, pause_state: dict) -> bool:
+    """Click the profile's "following" link until the dialog is really up.
+
+    Kept separate from the harvest loop so a dialog that closes itself mid
+    scroll (Instagram does this on very long sessions) can be reopened and
+    resumed — a closed panel must never be read as "no more names".
+    """
+    for _try in range(3):
+        try:
+            clicked = bool(await page.evaluate("""() => {
+                const top = (a) => {
+                    const r = a.getBoundingClientRect();
+                    return r.top >= 0 && r.top < 460 && r.width > 0;
+                };
+                let f = Array.from(document.querySelectorAll('header a[href*="/following"]')).find(top);
+                if (!f) {
+                    f = Array.from(document.querySelectorAll('header a, header button, main a[href*="/following"]'))
+                        .find(a => (a.innerText || '').toLowerCase().includes('following') && top(a));
+                }
+                if (f) { f.click(); return true; }
+                return false;
+            }"""))
+        except Exception:
+            clicked = False
+        if clicked:
+            await _move_cursor(page, 2)
+            try:
+                await page.wait_for_selector('div[role="dialog"]', timeout=12000)
+                return True
+            except Exception:
+                pass
+        if _try < 2:
+            await asyncio.sleep(_dlg_pause(pause_state, 2.0, 5.0))
+    return False
 
 
 async def _dlg_burst(page, cap: _FollowCapture) -> bool:
@@ -1960,6 +2008,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         )
 
         following_list: list[str] = []
+        _collected: set[str] = set()  # survives a mid-scroll crash (salvage)
         # Stories: read at the very end, by clicking the profile photo (see
         # _page_stories). Nothing after it touches the page's DOM, so a viewer
         # that paints over the profile can never disturb the harvest.
@@ -1977,39 +2026,11 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
         else:
             try:
                 await _slow_pause(pause_state)  # human beat before opening
-                # Robust open: href selector first (locale-proof), then the
-                # visible "following" text. Retried, because a profile that
-                # is still painting can miss the very first click.
-                clicked = False
-                for _try in range(3):
-                    try:
-                        clicked = bool(await page.evaluate("""() => {
-                            const top = (a) => {
-                                const r = a.getBoundingClientRect();
-                                return r.top >= 0 && r.top < 460 && r.width > 0;
-                            };
-                            let f = Array.from(document.querySelectorAll('header a[href*="/following"]')).find(top);
-                            if (!f) {
-                                f = Array.from(document.querySelectorAll('header a, header button, main a[href*="/following"]'))
-                                    .find(a => (a.innerText || '').toLowerCase().includes('following') && top(a));
-                            }
-                            if (f) { f.click(); return true; }
-                            return false;
-                        }"""))
-                    except Exception:
-                        clicked = False
-                    if clicked:
-                        await _move_cursor(page, 2)  # real cursor, then let it paint
-                        try:
-                            await page.wait_for_selector('div[role="dialog"]', timeout=12000)
-                            break
-                        except Exception:
-                            clicked = False
-                    if _try < 2:
-                        await asyncio.sleep(_dlg_pause(pause_state, 2.0, 5.0))
+                clicked = await _open_follow_dialog(page, pause_state)
+                if not clicked:
+                    _fallback_note(username, "following dialog did not open (click failed)")
                 if clicked:
                     await _slow_pause(pause_state)  # let the list breathe first
-                    _collected: set[str] = set()
                     _dstall = 0
                     _loader_grace = 0
                     _cfail = 0
@@ -2045,8 +2066,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 pass
                         # Take everything Instagram has: the profile count is
                         # only a progress hint, never a stop button. Only the
-                        # list's own end signal or 3 quiet retries end this.
-                        if follow_cap.end_signal:
+                        # list's own end signal AND two quiet bursts end this:
+                        # one stray payload must never close the harvest.
+                        if follow_cap.end_signal and _dstall >= 2:
                             break
                         if _off >= 600:
                             break
@@ -2072,8 +2094,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 pass
                         _before = len(_collected)
                         _arr_before = follow_cap.last_arrival
+                        _burst = False
                         try:
-                            await _dlg_burst(page, follow_cap)
+                            _burst = await _dlg_burst(page, follow_cap)
                         except Exception as _burst_exc:
                             _cfail += 1
                             _fallback_note(
@@ -2082,11 +2105,32 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                 + f": {type(_burst_exc).__name__}: {_burst_exc}",
                             )
                             if _cfail >= 3:
+                                # A closed dialog is not an empty list. Reopen
+                                # it and keep going — names are deduped, so the
+                                # re-fetched opening pages cost nothing.
+                                if await _dlg_box(page) is None and await _open_follow_dialog(page, pause_state):
+                                    _fallback_note(
+                                        username,
+                                        f"following dialog reopened at {len(_collected)} names",
+                                    )
+                                    _cfail = 0
+                                    _dstall = 0
+                                    await asyncio.sleep(_dlg_pause(pause_state, 3.0, 6.0))
+                                    continue
                                 _stalled = True
                                 break
                             await asyncio.sleep(4.0 + random.random() * 5.0)
                             continue
                         _cfail = 0
+                        if not _burst and await _dlg_box(page) is None:
+                            if await _open_follow_dialog(page, pause_state):
+                                _fallback_note(
+                                    username,
+                                    f"following dialog reopened at {len(_collected)} names",
+                                )
+                                _dstall = 0
+                                await asyncio.sleep(_dlg_pause(pause_state, 3.0, 6.0))
+                                continue
                         # A request was on the wire: the burst already stopped
                         # scrolling. Wait for the JSON and take it.
                         try:
@@ -2106,9 +2150,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             _dstall += 1
                             _set_detail(
                                 monitor_name,
-                                f"end of list at {len(_collected)} · human retry {_dstall}/3 · checking for more names…",
+                                f"end of list at {len(_collected)} · human retry {_dstall}/5 · checking for more names…",
                             )
-                            if _dstall >= 3:
+                            if _dstall >= 5:
                                 # Never call it finished while Instagram's
                                 # spinner is up: let it load (5 windows max).
                                 if await _dlg_loader(page) and _loader_grace < 5:
@@ -2120,7 +2164,7 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                         + " · letting it load…",
                                     )
                                     await asyncio.sleep(5.0 + random.random() * 4.0)
-                                    _dstall = 2
+                                    _dstall = 1
                                     continue
                                 _stalled = True
                                 break
@@ -2146,8 +2190,9 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                             continue
                         # Take everything Instagram has: the profile count is
                         # only a progress hint, never a stop button. Only the
-                        # list's own end signal or 3 quiet retries end this.
-                        if follow_cap.end_signal:
+                        # list's own end signal AND two quiet bursts end this:
+                        # one stray payload must never close the harvest.
+                        if follow_cap.end_signal and _dstall >= 2:
                             break
                         # Admin's rule: once a page's data has been taken,
                         # rest 30-45s at random before touching the wheel
@@ -2187,6 +2232,18 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                                     12.0, since=follow_cap.last_arrival
                                 )
                         _collected |= set(follow_cap.names)
+                    # Late arrivals: a page already on the wire when the loop
+                    # stopped still belongs to this list. Drain it before
+                    # deciding anything.
+                    try:
+                        await follow_cap.settle(8.0, since=follow_cap.last_arrival)
+                    except Exception:
+                        pass
+                    try:
+                        _collected |= await _dlg_dom_names(page)
+                    except Exception:
+                        pass
+                    _collected |= set(follow_cap.names)
                     following_list = sorted(_collected)
                     follow_cap.close()
                     if _stalled:
@@ -2221,7 +2278,16 @@ async def _page_fallback(ctx, username: str, stored_following: int = 0,
                     await page.keyboard.press("Escape")
             except Exception as _dlg_exc:
                 # Never silent: a dead dialog must not look like "Instagram had
-                # nothing". Include where we stopped so the next retry is clear.
+                # nothing". Keep every name already seen — a crash mid-scroll
+                # is not a reason to throw the harvest away.
+                try:
+                    following_list = sorted(_collected | set(follow_cap.names))
+                except Exception:
+                    following_list = sorted(_collected)
+                try:
+                    await page.keyboard.press("Escape")
+                except Exception:
+                    pass
                 _fallback_note(
                     username,
                     f"following dialog failed at {len(following_list)}"

@@ -343,6 +343,7 @@ async def fetch_following(ctx: BrowserContext, user_pk: str, beat=None) -> list[
     await _hp4("follow-open", 5.0, 10.0)
     out: list[FollowFresh] = []
     max_id: str | None = None
+    empty_pages = 0
     for _ in range(FOLLOW_PAGES_MAX):
         params: dict[str, str] = {"count": str(FOLLOW_COUNT)}
         if max_id:
@@ -350,7 +351,15 @@ async def fetch_following(ctx: BrowserContext, user_pk: str, beat=None) -> list[
         _, data = await _api_get(ctx, f"/api/v1/friendships/{user_pk}/following/", params)
         users = (data or {}).get("users", []) if isinstance(data, dict) else []
         if not users:
+            # An empty page is not proof the list ended: throttled calls come
+            # back empty with a 200 while thousands of names remain. Retry the
+            # same cursor twice with a longer human gap, then accept it.
+            empty_pages += 1
+            if empty_pages <= 2:
+                await asyncio.sleep(_human_gap() * 2)
+                continue
             break
+        empty_pages = 0
         for u in users:
             if not isinstance(u, dict):
                 continue
