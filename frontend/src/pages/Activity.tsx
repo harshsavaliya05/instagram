@@ -83,6 +83,22 @@ function ViewButton({ onOpen }: { onOpen: () => void }) {
     setTip({ x: r.left + r.width / 2, y: r.top - 6 });
   };
 
+  // The tooltip is a mouse-only affordance: the button already has an
+  // aria-label for screen readers. Anything that could leave it stranded
+  // (scroll, tap elsewhere, page blur) dismisses it.
+  useEffect(() => {
+    if (!tip) return;
+    const clear = () => setTip(null);
+    window.addEventListener("scroll", clear, true);
+    window.addEventListener("resize", clear);
+    window.addEventListener("pointerdown", clear);
+    return () => {
+      window.removeEventListener("scroll", clear, true);
+      window.removeEventListener("resize", clear);
+      window.removeEventListener("pointerdown", clear);
+    };
+  }, [tip]);
+
   return (
     <>
       <button
@@ -91,12 +107,9 @@ function ViewButton({ onOpen }: { onOpen: () => void }) {
           setTip(null);
           onOpen();
         }}
-        onPointerDown={() => setTip(null)}
         aria-label="View post"
         onMouseEnter={(e) => showTip(e.currentTarget)}
         onMouseLeave={() => setTip(null)}
-        onFocus={(e) => showTip(e.currentTarget)}
-        onBlur={() => setTip(null)}
         className="activity-view-btn rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
       >
         <Eye size={15} />
