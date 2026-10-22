@@ -111,6 +111,19 @@ textarea:focus {
   outline: none;
 }
 
+/* Pinned Activity "View" column must stay opaque above the scrolling cells. */
+.activity-view-head,
+.activity-view-cell {
+  background-color: hsl(var(--card)) !important;
+}
+.activity-view-cell {
+  border-left: 1px solid hsl(var(--border));
+}
+.activity-view-btn:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
 /* ——— Premium login world: one authored rotation + quiet supporting states ——— */
 .login-root {
   caret-color: #e60023;

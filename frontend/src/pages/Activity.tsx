@@ -231,13 +231,21 @@ export function Activity() {
       {
         headerName: "",
         width: 44,
+        minWidth: 44,
+        maxWidth: 44,
+        pinned: "right",
+        lockPosition: "right",
+        suppressMovable: true,
+        resizable: false,
         sortable: false,
         filter: false,
+        headerClass: "activity-view-head",
+        cellClass: "activity-view-cell",
         cellRenderer: (p: ICellRendererParams<Row>) => (
           <button
             onClick={() => setSelected(p.data ?? null)}
             title="View post"
-            className="rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="activity-view-btn rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <Eye size={15} />
           </button>
