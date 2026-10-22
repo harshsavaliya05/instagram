@@ -190,13 +190,34 @@ export function Activity() {
   // Privacy by default: nothing is requested from Instagram until the user asks.
   const [embedOpen, setEmbedOpen] = useState(false);
   const [embedLoaded, setEmbedLoaded] = useState(false);
+  const [embedHeight, setEmbedHeight] = useState<number | null>(null);
   const embedSrc = useMemo(() => embedUrlFor(selected?.link, selected?.type), [selected]);
   const dialog = useDialog(!!selected, () => setSelected(null), "Detection details");
 
   useEffect(() => {
     setEmbedOpen(false);
     setEmbedLoaded(false);
+    setEmbedHeight(null);
   }, [selected?.link, selected?.type]);
+
+  // Instagram's embed posts its exact content height, so the panel never shows
+  // empty white space and never clips long captions.
+  useEffect(() => {
+    if (!embedOpen) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== "https://www.instagram.com") return;
+      try {
+        const payload = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (payload?.type !== "MEASURE") return;
+        const h = Number(payload?.details?.height);
+        if (Number.isFinite(h) && h > 200) setEmbedHeight(Math.min(Math.round(h), 1600));
+      } catch {
+        // Ignore non-JSON messages.
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [embedOpen]);
   const [checked, setChecked] = useState(0);
   const [picked, setPicked] = useState<Row[]>([]);
   const [shown, setShown] = useState(100);
@@ -644,7 +665,10 @@ export function Activity() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setEmbedOpen(false)}
+                    onClick={() => {
+                      setEmbedOpen(false);
+                      setEmbedHeight(null);
+                    }}
                     className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Hide
@@ -652,7 +676,7 @@ export function Activity() {
                 </div>
                 <div
                   className="relative bg-white"
-                  style={{ height: selected.type === "New reel" ? 880 : 660 }}
+                  style={{ height: embedHeight ?? 640 }}
                 >
                   {!embedLoaded && (
                     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-muted/40">
@@ -676,7 +700,7 @@ export function Activity() {
                   />
                 </div>
                 <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
-                  Loaded from Instagram in your browser. Blank? Use Open on Instagram.
+                  Loaded from Instagram in your browser — counts can lag behind the app. Blank? Use Open on Instagram.
                 </p>
               </div>
             )}
