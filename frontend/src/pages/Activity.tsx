@@ -112,6 +112,16 @@ function ViewButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** Instagram's official embed URL for public posts/reels. Null for anything else. */
+function embedUrlFor(link?: string, type?: string): string | null {
+  if (!link) return null;
+  if (type !== "New post" && type !== "New reel") return null;
+  const href = safeHref(link);
+  if (!href) return null;
+  const m = href.match(/^https?:\/\/(?:www\.)?instagram\.com\/(p|reel|tv)\/([A-Za-z0-9_-]+)/i);
+  return m ? `https://www.instagram.com/${m[1]}/${m[2]}/embed/` : null;
+}
+
 type Row = {
   account: string;
   type: string;
@@ -177,7 +187,16 @@ export function Activity() {
   const [preset, setPreset] = useState<string | null>("60");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Row | null>(null);
+  // Privacy by default: nothing is requested from Instagram until the user asks.
+  const [embedOpen, setEmbedOpen] = useState(false);
+  const [embedLoaded, setEmbedLoaded] = useState(false);
+  const embedSrc = useMemo(() => embedUrlFor(selected?.link, selected?.type), [selected]);
   const dialog = useDialog(!!selected, () => setSelected(null), "Detection details");
+
+  useEffect(() => {
+    setEmbedOpen(false);
+    setEmbedLoaded(false);
+  }, [selected?.link, selected?.type]);
   const [checked, setChecked] = useState(0);
   const [picked, setPicked] = useState<Row[]>([]);
   const [shown, setShown] = useState(100);
@@ -617,18 +636,62 @@ export function Activity() {
               )}
             </div>
 
+            {embedSrc && embedOpen && (
+              <div className="mt-4 overflow-hidden rounded-xl border border-border bg-background">
+                {!embedLoaded && (
+                  <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-muted-foreground">
+                    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
+                    Loading preview from Instagram
+                  </div>
+                )}
+                <iframe
+                  id="ig-preview"
+                  key={embedSrc}
+                  src={embedSrc}
+                  title={`Instagram preview of ${selected.account}`}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                  onLoad={() => setEmbedLoaded(true)}
+                  height={selected.type === "New reel" ? 720 : 600}
+                  className="w-full"
+                />
+                <p className="px-3 py-2 text-[11px] text-muted-foreground">
+                  Loaded from Instagram in your browser. If it stays blank, use Open on Instagram.
+                </p>
+              </div>
+            )}
+
             <p className="mt-5 text-[14px] leading-relaxed">{selected.caption}</p>
             <p className="mt-2 text-[13px] text-muted-foreground">{selected.detail}</p>
 
-            {safeHref(selected.link) && (
-              <a
-                href={safeHref(selected.link)}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="mt-5 flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
-              >
-                <ExternalLink size={15} /> Open on Instagram
-              </a>
+            {(safeHref(selected.link) || embedSrc) && (
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+                {safeHref(selected.link) && (
+                  <a
+                    href={safeHref(selected.link)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-[#e60023] text-[14px] font-bold text-white hover:bg-[#cc001f]"
+                  >
+                    <ExternalLink size={15} /> Open on Instagram
+                  </a>
+                )}
+                {embedSrc && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmbedLoaded(false);
+                      setEmbedOpen((v) => !v);
+                    }}
+                    aria-expanded={embedOpen}
+                    aria-controls="ig-preview"
+                    className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-border bg-card text-[14px] font-bold text-foreground hover:bg-muted"
+                  >
+                    {embedOpen ? "Hide preview" : "Preview"}
+                  </button>
+                )}
+              </div>
             )}
             {selected.link && (
               <p className="mt-3 text-center text-[12px] text-muted-foreground">
