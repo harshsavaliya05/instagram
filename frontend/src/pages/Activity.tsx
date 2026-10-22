@@ -637,27 +637,46 @@ export function Activity() {
             </div>
 
             {embedSrc && embedOpen && (
-              <div className="mt-4 overflow-hidden rounded-xl border border-border bg-background">
-                {!embedLoaded && (
-                  <div className="flex items-center gap-2 px-3 py-2 text-[12px] text-muted-foreground">
-                    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
-                    Loading preview from Instagram
-                  </div>
-                )}
-                <iframe
-                  id="ig-preview"
-                  key={embedSrc}
-                  src={embedSrc}
-                  title={`Instagram preview of ${selected.account}`}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-                  onLoad={() => setEmbedLoaded(true)}
-                  height={selected.type === "New reel" ? 720 : 600}
-                  className="w-full"
-                />
-                <p className="px-3 py-2 text-[11px] text-muted-foreground">
-                  Loaded from Instagram in your browser. If it stays blank, use Open on Instagram.
+              <div className="mt-4 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+                <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    <ExternalLink size={11} /> Instagram preview
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEmbedOpen(false)}
+                    className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    Hide
+                  </button>
+                </div>
+                <div
+                  className="relative bg-white"
+                  style={{ height: selected.type === "New reel" ? 880 : 660 }}
+                >
+                  {!embedLoaded && (
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-muted/40">
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Loading from Instagram
+                      </span>
+                    </div>
+                  )}
+                  <iframe
+                    id="ig-preview"
+                    key={embedSrc}
+                    src={embedSrc}
+                    title={`Instagram preview of ${selected.account}`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    scrolling="no"
+                    sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                    onLoad={() => setEmbedLoaded(true)}
+                    className="h-full w-full border-0"
+                  />
+                </div>
+                <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+                  Loaded from Instagram in your browser. Blank? Use Open on Instagram.
                 </p>
               </div>
             )}
@@ -677,18 +696,18 @@ export function Activity() {
                     <ExternalLink size={15} /> Open on Instagram
                   </a>
                 )}
-                {embedSrc && (
+                {embedSrc && !embedOpen && (
                   <button
                     type="button"
                     onClick={() => {
                       setEmbedLoaded(false);
-                      setEmbedOpen((v) => !v);
+                      setEmbedOpen(true);
                     }}
                     aria-expanded={embedOpen}
                     aria-controls="ig-preview"
                     className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-border bg-card text-[14px] font-bold text-foreground hover:bg-muted"
                   >
-                    {embedOpen ? "Hide preview" : "Preview"}
+                    Preview
                   </button>
                 )}
               </div>
