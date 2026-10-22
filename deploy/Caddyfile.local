@@ -1,0 +1,14 @@
+# Local/LAN HTTPS edge. Caddy uses its own internal CA instead of ACME, so
+# this works without a public domain or open ports 80/443 on the internet.
+#
+# Access https://localhost after `docker compose up -d`. The first visit warns
+# that the CA is untrusted; see OPERATIONS.md for installing the root
+# certificate on your machine. This is the default CADDYFILE.
+{
+	local_certs
+}
+
+localhost, 127.0.0.1 {
+	encode zstd gzip
+	reverse_proxy frontend:8080
+}

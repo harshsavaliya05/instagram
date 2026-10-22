@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import ensure_schema, get_db
+from .metrics import metrics_token_ok, render_metrics
 from .middleware import RequestContextMiddleware
 from .observability import STARTED_AT, configure_logging, get_request_id
 from .routers import auth_users, data, schedule, sessions, targets
@@ -28,6 +29,47 @@ configure_logging(
 )
 
 log = logging.getLogger("insta_crm")
+
+
+def _init_sentry() -> None:
+    """Enable error reporting only when SENTRY_DSN is configured.
+
+    A missing optional dependency must not take the API down; log loudly and
+    keep serving. PII is disabled because request bodies contain names.
+    """
+    if not settings.SENTRY_DSN.strip():
+        return
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.fastapi import FastApiIntegration
+        from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
+    except ImportError:
+        log.warning(
+            "SENTRY_DSN is set but sentry-sdk is not installed; error reporting disabled."
+        )
+        return
+
+    release = f"insta-crm@{settings.APP_VERSION}"
+    if settings.GIT_SHA:
+        release = f"{release}+{settings.GIT_SHA}"
+    try:
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN.strip(),
+            environment=settings.APP_ENV,
+            release=release,
+            traces_sample_rate=max(0.0, min(1.0, settings.SENTRY_TRACES_SAMPLE_RATE)),
+            integrations=[FastApiIntegration(), SqlalchemyIntegration()],
+            send_default_pii=False,
+        )
+    except Exception:
+        # A typo in the DSN must not take the whole CRM down.
+        log.exception("Sentry initialization failed; error reporting disabled.")
+        return
+    log.info("Sentry error reporting enabled (release %s).", release)
+
+
+_init_sentry()
+
 
 _MEDIA_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
@@ -114,7 +156,9 @@ async def limit_requests(request, call_next):
     Login and weblogin keep their stricter dedicated throttles; this is the
     backstop that stops a single client from hammering reads or write jobs.
     """
-    if request.url.path in ("/health", "/ready", "/version"):
+    if request.url.path in ("/health", "/ready", "/version", "/metrics"):
+        # Monitoring must keep working during a request flood. The paths are
+        # cheap and /metrics is unreachable through the public edge.
         return await call_next(request)
     ip = client_ip(request)
     per_min = settings.RATE_LIMIT_PER_MINUTE
@@ -252,6 +296,19 @@ def version():
         "commit": settings.GIT_SHA or "unknown",
         "python": platform.python_version(),
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_endpoint(request: Request):
+    """Prometheus exposition, scraped privately by Prometheus.
+
+    nginx returns 404 for this path, so internet clients can never read it.
+    ``METRICS_TOKEN`` additionally protects it if the backend network is shared
+    with unrelated containers.
+    """
+    if not metrics_token_ok(request.headers, settings.METRICS_TOKEN):
+        raise HTTPException(status_code=403, detail="Metrics token required.")
+    return render_metrics()
 
 
 @app.get("/media/{name}")

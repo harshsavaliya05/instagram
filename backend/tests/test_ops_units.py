@@ -6,9 +6,15 @@ No network, no database: the ASGI middleware is exercised with a fake app.
 import asyncio
 import json
 import logging
+from types import SimpleNamespace
 
-from app import main
-from app.config import Settings
+from fastapi import HTTPException
+from fastapi.responses import Response
+from prometheus_client import REGISTRY
+from starlette.requests import Request
+
+from app import main, metrics
+from app.config import Settings, settings
 from app.middleware import RequestContextMiddleware
 from app.observability import (
     JsonFormatter,
@@ -123,3 +129,67 @@ def test_production_validation_accepts_sane_config():
         CORS_ORIGINS="https://crm.example.com",
     )
     s.validate_production()  # must not raise
+
+
+# --- Prometheus metrics -----------------------------------------------------
+
+
+def test_route_label_uses_the_matched_template():
+    scope = {"route": SimpleNamespace(path="/users/{username}")}
+    assert metrics.route_label(scope) == "/users/{username}"
+
+
+def test_route_label_bounds_unmatched_paths():
+    # A scanner must not be able to create one time series per random URL.
+    assert metrics.route_label({"path": "/wp-login.php"}) == "unmatched"
+    assert metrics.route_label({}) == "unmatched"
+
+
+def test_metrics_token_is_optional_and_accepts_both_headers():
+    assert metrics.metrics_token_ok({}, "") is True
+    assert metrics.metrics_token_ok({"authorization": "Bearer s3cret"}, "s3cret") is True
+    assert metrics.metrics_token_ok({"x-metrics-token": "s3cret"}, "s3cret") is True
+    assert metrics.metrics_token_ok({"authorization": "Bearer wrong"}, "s3cret") is False
+    assert metrics.metrics_token_ok({}, "s3cret") is False
+
+
+def test_observe_request_increments_the_counter():
+    labels = {"method": "GET", "route": "/metrics-unit-test", "status": "204"}
+    before = REGISTRY.get_sample_value("insta_crm_http_requests_total", labels) or 0.0
+    metrics.observe_request("GET", "/metrics-unit-test", 204, 0.012)
+    after = REGISTRY.get_sample_value("insta_crm_http_requests_total", labels)
+    assert after == before + 1
+
+
+def _metrics_request(headers: dict[str, str] | None = None) -> Request:
+    raw = [(key.lower().encode(), value.encode()) for key, value in (headers or {}).items()]
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/metrics",
+            "raw_path": b"/metrics",
+            "query_string": b"",
+            "headers": raw,
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("127.0.0.1", 1234),
+        }
+    )
+
+
+def test_metrics_endpoint_rejects_a_missing_token(monkeypatch):
+    monkeypatch.setattr(settings, "METRICS_TOKEN", "s3cret")
+    try:
+        main.metrics_endpoint(_metrics_request())
+    except HTTPException as exc:
+        assert exc.status_code == 403
+    else:
+        raise AssertionError("metrics must require the configured token")
+
+
+def test_metrics_endpoint_accepts_the_bearer_token(monkeypatch):
+    monkeypatch.setattr(settings, "METRICS_TOKEN", "s3cret")
+    monkeypatch.setattr(main, "render_metrics", lambda: Response(b"ok"))
+    response = main.metrics_endpoint(_metrics_request({"authorization": "Bearer s3cret"}))
+    assert response.body == b"ok"

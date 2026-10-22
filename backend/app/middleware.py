@@ -12,11 +12,13 @@ import time
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .metrics import observe_request, route_label
 from .observability import accept_request_id, log_access, set_request_id
 
-# Probes and media files are high-volume; logging each one hides real traffic.
+# Probes, metric scrapes and media files are high-volume; logging each one
+# hides real traffic.
 _SKIP_LOG_PREFIXES = ("/media",)
-_SKIP_LOG_PATHS = {"/health", "/ready"}
+_SKIP_LOG_PATHS = {"/health", "/ready", "/metrics"}
 
 
 class RequestContextMiddleware:
@@ -50,7 +52,16 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
-            duration_ms = (time.perf_counter() - started) * 1000.0
+            duration_s = time.perf_counter() - started
+            # scope["route"] is set by Starlette on a match (including a 405
+            # partial match); unmatched requests collapse to one label.
+            observe_request(
+                scope.get("method", "?"),
+                route_label(scope),
+                status_code,
+                duration_s,
+            )
+            duration_ms = duration_s * 1000.0
             path = scope.get("path", "")
             if path not in _SKIP_LOG_PATHS and not path.startswith(_SKIP_LOG_PREFIXES):
                 client = scope.get("client")

@@ -66,8 +66,9 @@ the system is unhackable.
   addresses are refused. Response size is capped and media is re-encoded.
 - **Headers**: `nosniff`, `DENY` framing, no-referrer, Permissions-Policy, COOP,
   API CSP `default-src 'none'`, `no-store` on API responses. Production adds HSTS
-  when the request is HTTPS. The Docker nginx frontend sets a restrictive CSP and
-  security headers; the Cloudflare demo build ships the equivalent `_headers`.
+  when the request is HTTPS; the Caddy edge also sends HSTS after terminating
+  TLS. The Docker nginx frontend sets a restrictive CSP and security headers;
+  the Cloudflare demo build ships the equivalent `_headers`.
 - **Input validation**: usernames, monitor names, schedule times/gaps, passwords
   and query filters are validated server-side. Validation errors never echo the
   submitted value, so passwords cannot bounce back in a response or log.
@@ -86,9 +87,11 @@ the system is unhackable.
 2. Set `ALLOWED_HOSTS` to the real hostnames. Startup now refuses production
    with an empty host list, weak/short `JWT_SECRET`, `DEBUG=true`, or wildcard
    CORS.
-3. Set `TRUST_PROXY=true` **only** behind a proxy you control that overwrites
-   `X-Forwarded-For` / `X-Forwarded-Proto`; enforce HTTPS at that proxy. The
-   Docker nginx config overwrites `X-Forwarded-For` with `$remote_addr`.
+3. Set `TRUST_PROXY=true` **only** behind a proxy you control. The Docker stack
+   terminates TLS at Caddy, and nginx trusts `X-Forwarded-For` only from
+   private Docker/LAN ranges before overwriting it with the resolved client
+   address. If you add another proxy (Cloudflare), configure its real-IP
+   handling first; see `ACCESS.md`.
 4. Generate a long random `JWT_SECRET`; changing it invalidates all tokens and
    media links. Rotate it if it was ever exposed. Set `LOGIN_SECURITY_KEY` to a
    long random second password if you want the extra login step; treat it as a

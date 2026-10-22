@@ -47,8 +47,9 @@ prevents invented removals.
 | Database | PostgreSQL 16 |
 | Scraper | Playwright (Chromium) with a human-pacing layer |
 | Frontend | React 19 · TypeScript · Vite · Tailwind CSS 4 |
-| Serving | nginx (static build + API proxy) |
-| Packaging | Docker Compose (`db`, one-shot migration jobs, `backend`, `frontend`) |
+| Serving | Caddy (TLS) → nginx (static build + API proxy) |
+| Packaging | Docker Compose (`db`, one-shot migration jobs, `backend`, `frontend`, TLS/backup/monitoring services) |
+| Observability | Prometheus metrics, alert rules, optional Grafana and Sentry |
 
 ---
 
@@ -78,10 +79,12 @@ prevents invented removals.
 │   ├── Dockerfile
 │   ├── nginx.conf            # CSP, security headers, API proxy
 │   └── .env.example
-├── deploy/                   # optional single-container / Space deployment
+├── deploy/                   # Caddy TLS, backup/restore, monitoring configs
+├── backups/                  # runtime dumps (git-ignored, only .gitkeep tracked)
 ├── docker-compose.yml        # production-style stack
 ├── .env.docker.example       # template for the Compose stack
 ├── DOCKER.md                 # step-by-step deployment guide
+├── OPERATIONS.md             # TLS, backups and monitoring runbook
 ├── SECURITY.md               # threat model and hardening notes
 ├── ACCESS.md                 # putting the app behind Tailscale / Cloudflare Access
 ├── PRODUCT.md                # product scope
@@ -97,12 +100,16 @@ cp .env.docker.example .env      # then edit the values
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080> and sign in with `ADMIN_USERNAME` (default
-`admin`) and the `ADMIN_PASSWORD` from `.env`.
+Open <https://localhost> (the default local Caddy certificate; the browser warns
+until you trust it) and sign in with `ADMIN_USERNAME` (default `admin`) and the
+`ADMIN_PASSWORD` from `.env`.
 
 The Compose stack runs one-shot jobs before the API: database roles, schema
 migration + seed, then grants. See **[DOCKER.md](DOCKER.md)** for every variable,
 the role separation, and verification steps.
+
+HTTPS, scheduled backups with a tested restore script, and Prometheus/Grafana
+monitoring are covered in **[OPERATIONS.md](OPERATIONS.md)**.
 
 ---
 
@@ -172,6 +179,8 @@ Backend values live in `backend/.env` (or the environment). The important ones:
 | `LOG_LEVEL` | `INFO` normally; `DEBUG` only while diagnosing |
 | `LOG_JSON` | Force JSON logs in development (automatic in production) |
 | `APP_VERSION` / `GIT_SHA` | Reported by `/version`; set by CI on release |
+| `METRICS_TOKEN` | Optional bearer token for the private `/metrics` endpoint |
+| `SENTRY_DSN` / `SENTRY_TRACES_SAMPLE_RATE` | Optional error reporting and tracing |
 
 Frontend values live in `frontend/.env`:
 
@@ -196,6 +205,10 @@ object per line, ready for `docker logs`, Loki, CloudWatch or Datadog.
 | `/health` | Liveness: process is up, no database call — used by the container healthcheck |
 | `/ready` | Readiness: database reachable + scheduler state; returns **503** when the DB is down |
 | `/version` | App version, git commit and Python version |
+| `/metrics` | Prometheus exposition; private (nginx returns 404, Prometheus scrapes the API directly) |
+
+TLS termination, scheduled backups/restore and the optional Prometheus/Grafana
+stack are documented in **[OPERATIONS.md](OPERATIONS.md)**.
 
 Schema changes are versioned with Alembic. The Docker `migrate` service runs
 the same command automatically before the API starts:
@@ -248,7 +261,8 @@ Access.
 - **Docker Compose (recommended):** [DOCKER.md](DOCKER.md)
 - **Single-container / Space image:** [deploy/space-README.md](deploy/space-README.md)
 
-Only the nginx container is published (`APP_PORT`, default `8080`). The
+Caddy publishes `80`/`443` and terminates HTTPS. nginx (`APP_PORT`, default
+`8080`) and the monitoring UIs bind to `127.0.0.1` for local access only; the
 database and API stay on the private Compose network.
 
 ---

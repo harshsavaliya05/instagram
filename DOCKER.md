@@ -1,8 +1,9 @@
 # Docker deployment
 
 This runs the real app (not the static demo): Postgres + FastAPI + Chromium,
-with the React build served by nginx. Only nginx is exposed to the host; the
-database and API stay on the private Compose network.
+with the React build served by nginx behind a Caddy TLS edge. Only Caddy is
+published (`80`/`443`); nginx, Prometheus and Grafana bind to localhost, and
+the database and API stay on the private Compose network.
 
 ## 1. Configure secrets
 
@@ -27,6 +28,19 @@ Edit `.env` and set:
 - `ADMIN_PASSWORD` — its password; 8+ chars, uppercase, digit, special
   character. Only used when that username does not exist yet.
 - `ALLOWED_HOSTS` / `CORS_ORIGINS` — your public hostname when deploying.
+- `APP_DOMAIN` + `CADDYFILE` — `localhost` + `Caddyfile.local` for a local
+  self-signed certificate, or `crm.example.com` + `Caddyfile` for automatic
+  Let's Encrypt HTTPS. See [OPERATIONS.md](OPERATIONS.md).
+- `BACKUP_*` — backup interval, retention and the host UID/GID that owns
+  `./backups` (`id -u` / `id -g`).
+- `GRAFANA_PASSWORD`, `METRICS_TOKEN`, `SENTRY_DSN` — optional monitoring.
+  Leave `METRICS_TOKEN` empty when Prometheus scrapes the private network.
+
+Create the backup directory before the first start:
+
+```bash
+mkdir -p backups
+```
 
 Generate values:
 
@@ -41,8 +55,14 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open `http://localhost:8080` and sign in with `ADMIN_USERNAME` and
-`ADMIN_PASSWORD`.
+Open `https://localhost` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+The default Caddyfile uses an internal CA, so the browser warns until you trust
+`deploy/Caddyfile.local`'s root certificate (see
+[OPERATIONS.md](OPERATIONS.md#local--lan-internal-ca)). For a public domain set
+`APP_DOMAIN` and `CADDYFILE=Caddyfile` as described there.
+
+`http://localhost:8080` still works for local debugging, but it bypasses TLS
+and is bound to `127.0.0.1` only.
 
 Startup is deliberately split into one-shot jobs before the API:
 
@@ -61,7 +81,8 @@ changing `ADMIN_PASSWORD` later does not overwrite the existing password.
 
 Health: `/health` is liveness (no DB), `/ready` is readiness (DB + scheduler,
 503 while the DB is down), `/version` reports the release. Logs are JSON lines
-in production; every request carries an `X-Request-ID`.
+in production; every request carries an `X-Request-ID`. `/metrics` is private:
+nginx returns 404 and Prometheus scrapes the API directly.
 
 ## 3. Verify the lock survives a restart
 
@@ -96,15 +117,33 @@ docker compose exec db psql -U insta_crm -d insta_crm \
 
 ```bash
 docker compose logs -f backend
-docker compose run --rm migrate       # schema/seed as owner
-docker compose run --rm db-finalize   # re-apply grants/triggers
+docker compose logs -f caddy        # certificate issuance/renewal
+docker compose logs -f backup       # backup results
+docker compose run --rm migrate     # schema/seed as owner
+docker compose run --rm db-finalize # re-apply grants/triggers
+docker compose --profile monitoring up -d   # Prometheus + Grafana
 docker compose down          # keeps volumes
 docker compose down -v       # DELETES database, media, sessions
 ```
 
-Backups: `db_data`, `media`, `sessions` and `profiles` are named volumes.
-Back up `db_data` with `pg_dump`; copy the media volume for profile avatars.
-Posts, reels and stories are link-only, so their images are not stored.
+Backups run automatically every `BACKUP_INTERVAL_HOURS` (default 24) into
+`./backups`: a compressed `pg_dump` plus a media archive, integrity-checked and
+pruned after `BACKUP_KEEP_DAYS`. Restore with:
+
+```bash
+./deploy/restore.sh backups/insta-crm-db-<UTC>.dump
+```
+
+The script stops the API, refuses during an active scraping cycle, restores in
+one transaction and re-applies grants. `sessions` and `profiles` are
+deliberately not backed up (live Instagram login state); re-login after a
+disaster. See [OPERATIONS.md](OPERATIONS.md#2-backups) for off-site copies and
+the quarterly restore drill.
+
+Monitoring: `docker compose --profile monitoring up -d` starts Prometheus
+(<http://127.0.0.1:9090>) and Grafana (<http://127.0.0.1:3001>); alert rules
+cover API/database down, 5xx rate, latency, pool saturation and a stalled
+scraping cycle. External uptime checks should target `/ready`.
 
 ## 5. Public deployment checklist
 
@@ -116,9 +155,14 @@ Posts, reels and stories are link-only, so their images are not stored.
   Postgres/API unpublished.
 - Set `ALLOWED_HOSTS` to the real hostname(s).
 - Set `CORS_ORIGINS` to the real origin (or leave same-origin).
+- Set `APP_DOMAIN` and `CADDYFILE=Caddyfile`; point DNS at the server and
+  open only `80`/`443` (+ UDP `443`). Caddy obtains and renews the certificate.
 - Keep `APP_ENV=production`; the API refuses to start without a strong
   `JWT_SECRET`, explicit `ALLOWED_HOSTS`, and with wildcard CORS.
-- Do not publish Postgres or the backend port.
+- Do not publish Postgres or the backend port; nginx should stay on
+  `127.0.0.1` for debugging.
+- Set `GRAFANA_PASSWORD` before enabling the monitoring profile, and keep the
+  UIs bound to localhost.
 - Rotate `JWT_SECRET` only when you intend to sign everyone out; a change
   invalidates all existing sessions and signed media links.
 - The general API rate limiter is per process; the Compose command pins one

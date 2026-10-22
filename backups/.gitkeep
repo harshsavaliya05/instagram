@@ -1,0 +1,3 @@
+# Backup dumps are written here by the `backup` Compose service.
+# The directory exists so Docker does not create it as root; its contents are
+# git-ignored.

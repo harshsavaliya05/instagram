@@ -9,9 +9,11 @@ unless the request has already passed an identity-aware gate.
 Use this when only employees need access.
 
 1. Install Tailscale on the Docker host and join it to the tailnet.
-2. Bind nginx only to the Tailscale interface, not the public interface. For
-   example, set the Compose port to `100.x.y.z:8080:8080` (the host's Tailscale
-   IP) or use a host firewall to allow `8080` only from `tailscale0`.
+2. Bind Caddy only to the Tailscale interface, not the public interface. For
+   example, publish `100.x.y.z:443:443` and `100.x.y.z:80:80` (the host's
+   Tailscale IP), or use a host firewall to allow `80`/`443` only from
+   `tailscale0`. The frontend's `127.0.0.1:8080` debugging port is already
+   host-local and is not reachable over the tailnet.
 3. Remove any public DNS record / port-forward for the app.
 4. Give each employee their own Tailscale identity; use device approval and
    ACLs so only the right people can reach the host.
@@ -36,18 +38,21 @@ Use this when people outside your network need a normal HTTPS URL.
 5. Keep the app's own login as a second layer. Edge identity does not make
    weak app passwords safe.
 
-Important: with a Cloudflare proxy/tunnel, nginx normally sees the Cloudflare
+Important: with a Cloudflare proxy/tunnel, Caddy sees the Cloudflare
 edge/cloudflared address rather than the visitor's IP. The app's IP lock then
 treats all visitors as one network. Either:
 
 - keep the app internal-only (Tailscale) and avoid this problem, or
-- configure nginx `real_ip` with Cloudflare's current published ranges and
-  `CF-Connecting-IP` **only after** the origin is firewalled so direct requests
-  cannot spoof that header, then verify `X-Forwarded-For` / `client_ip` is the
-  visitor IP.
+- **only after** the origin firewall accepts traffic solely from Cloudflare,
+  add Cloudflare's current ranges to Caddy's `trusted_proxies` and set
+  `client_ip_headers CF-Connecting-IP X-Forwarded-For` in a global options
+  block, then verify `client_ip` in the logs is the visitor IP. Caddy then
+  passes the real IP to nginx, which already trusts private-range proxies and
+  forwards it to the API.
 
 Do not trust `CF-Connecting-IP` or `X-Forwarded-For` on a directly reachable
-origin; a client can forge it.
+origin; a client can forge it. nginx's `real_ip` trust is deliberately limited
+to private Docker/LAN ranges for this reason.
 
 ## What this does and does not fix
 

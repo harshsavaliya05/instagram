@@ -1,5 +1,9 @@
 # secrets + local runtime data (never commit)
 /.env
+/backups/*
+!/backups/.gitkeep
+/caddy-local-root.crt
+deploy/monitoring/metrics-token
 /.env.*
 !/.env.docker.example
 backend/.env

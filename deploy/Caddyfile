@@ -1,0 +1,26 @@
+# Public HTTPS edge for the Compose stack.
+#
+# Set APP_DOMAIN (bare hostname, e.g. crm.example.com) and CADDYFILE=Caddyfile
+# in .env, point the DNS A/AAAA record at this server, and open only 80/443 in
+# the firewall. Caddy obtains and renews the Let's Encrypt certificate itself;
+# HTTP is redirected to HTTPS automatically.
+#
+# For a temporary staging test set ACME_CA to
+# https://acme-staging-v02.api.letsencrypt.org/directory so you do not burn
+# the production rate limit.
+
+{
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# HSTS is set here (not only in the API) because this hop terminates TLS.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy frontend:8080
+}

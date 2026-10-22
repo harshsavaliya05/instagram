@@ -15,8 +15,10 @@ engine = create_engine(
     # main.py turns an exhausted pool into a clean 503 + Retry-After.
     pool_timeout=30,
     # Visible in pg_stat_activity as "insta-crm", so slow queries can be
-    # traced back to this service without guessing.
-    connect_args={"application_name": "insta-crm"},
+    # traced back to this service without guessing. connect_timeout keeps a
+    # dead database from parking request threads (and metric scrapes) for the
+    # OS TCP timeout.
+    connect_args={"application_name": "insta-crm", "connect_timeout": 5},
 )
 # expire_on_commit=False: the checker commits mid-check to RELEASE the pooled
 # connection during long human pauses (30-60s story wait, multi-minute

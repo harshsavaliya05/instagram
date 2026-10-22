@@ -10,6 +10,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - db_data:/var/lib/postgresql/data
+      # Read-only access for `deploy/restore.sh` (pg_restore runs in this
+      # container so the dump never has to be copied into it).
+      - ./backups:/backups:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-insta_crm} -d ${POSTGRES_DB:-insta_crm}"]
       interval: 5s
@@ -108,7 +111,9 @@ services:
       APP_ENV: production
       DEBUG: "false"
       AUTO_SCHEMA: "false"
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # `backend` is the Host header Prometheus uses when scraping /metrics;
+      # 127.0.0.1 is used by the container healthcheck. Both are internal.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1},backend
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       TRUST_PROXY: "true"
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
@@ -140,8 +145,10 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    # Local debugging only. Public traffic goes through Caddy on 443, so the
+    # unencrypted app port is never reachable from another host.
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
       interval: 30s
@@ -152,8 +159,111 @@ services:
     cap_drop:
       - ALL
 
+  # TLS edge. Caddy is the only service published on 80/443: it terminates
+  # HTTPS and proxies to nginx over the private network. Set
+  # CADDYFILE=Caddyfile + APP_DOMAIN for a public Let's Encrypt certificate, or
+  # keep Caddyfile.local for a self-signed localhost certificate.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./deploy/${CADDYFILE:-Caddyfile.local}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+  # Scheduled Postgres + media backups with integrity checks and retention.
+  # Runs as the host UID so ./backups is readable without sudo; create the
+  # directory (`mkdir -p backups`) before the first start.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      db-finalize:
+        condition: service_completed_successfully
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    environment:
+      HOME: /tmp
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-insta_crm}
+      PGUSER: insta_migrator
+      PGPASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - ./backups:/backups
+      - media:/media:ro
+      - ./deploy/backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup.sh", "--loop"]
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional observability stack:
+  #   docker compose --profile monitoring up -d
+  # Both UIs bind to 127.0.0.1; use an SSH tunnel on a remote server.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    ports:
+      - "127.0.0.1:9090:9090"
+    security_opt:
+      - no-new-privileges:true
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   db_data:
   media:
   sessions:
   profiles:
+  caddy_data:
+  caddy_config:
+  prometheus_data:
+  grafana_data:

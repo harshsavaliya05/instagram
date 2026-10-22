@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     GIT_SHA: str = ""  # injected by CI / the container build (optional)
 
+    # Operations: Prometheus metrics + optional Sentry error reporting.
+    # Empty token means /metrics is reachable only on the private network
+    # (nginx blocks it at the public edge). Set a long random value to require
+    # `Authorization: Bearer <token>` or `X-Metrics-Token` even internally.
+    METRICS_TOKEN: str = ""
+    SENTRY_DSN: str = ""
+    # 0.0 disables performance tracing; errors are still reported.
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
+
     # First super-admin created by `python -m app.seed`. The password always
     # comes from ADMIN_PASSWORD; the old hard-coded "harsh" is still accepted
     # so existing deployments keep working.

@@ -1,0 +1,71 @@
+# Alert rules evaluated by Prometheus. Wire Alertmanager to email/Slack for
+# notifications; see OPERATIONS.md.
+groups:
+  - name: insta-crm
+    rules:
+      - alert: InstaCrmApiDown
+        expr: up{job="insta-crm"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Insta CRM API is unreachable"
+          description: "Prometheus has failed to scrape the API for 2 minutes."
+
+      - alert: InstaCrmDatabaseDown
+        expr: insta_crm_db_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Insta CRM cannot reach PostgreSQL"
+          description: "/metrics is reachable but SELECT 1 fails."
+
+      - alert: InstaCrmHigh5xxRate
+        expr: |
+          (
+            sum(rate(insta_crm_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(insta_crm_http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of API responses are 5xx"
+          description: "Check backend logs for request IDs around the error burst."
+
+      - alert: InstaCrmSlowRequests
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(insta_crm_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 API latency is above 2 seconds"
+          description: "Usually the database; check long-running queries and pool usage."
+
+      - alert: InstaCrmDbPoolSaturated
+        expr: |
+          insta_crm_db_pool_checked_out >= insta_crm_db_pool_size
+          and insta_crm_db_pool_size > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database connection pool is fully checked out"
+          description: "Requests will queue and eventually return 503."
+
+      - alert: InstaCrmScrapeStalled
+        expr: |
+          insta_crm_scheduler_cycle_active == 1
+          and insta_crm_scheduler_heartbeat_age_seconds > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A scraping cycle has shown no heartbeat for 15 minutes"
+          description: "Check the Cycle page and backend logs; Instagram may be throttling."
