@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AgGridReact } from "ag-grid-react";
 import { type ColDef, type ICellRendererParams } from "ag-grid-community";
 import { CalendarDays, Download, Eye, ExternalLink, X } from "lucide-react";
@@ -70,6 +71,44 @@ function MediaImg({
       referrerPolicy="no-referrer"
       onError={() => setBad(true)}
     />
+  );
+}
+
+/** Eye button with an instant tooltip (the native title tooltip is too slow). */
+function ViewButton({ onOpen }: { onOpen: () => void }) {
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+
+  const showTip = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setTip({ x: r.left + r.width / 2, y: r.top - 6 });
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="View post"
+        onMouseEnter={(e) => showTip(e.currentTarget)}
+        onMouseLeave={() => setTip(null)}
+        onFocus={(e) => showTip(e.currentTarget)}
+        onBlur={() => setTip(null)}
+        className="activity-view-btn rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <Eye size={15} />
+      </button>
+      {tip &&
+        createPortal(
+          <span
+            role="tooltip"
+            className="pointer-events-none fixed z-[100] -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] tracking-[0.06em] text-card-foreground shadow-xl"
+            style={{ left: tip.x, top: tip.y }}
+          >
+            View post
+          </span>,
+          document.body
+        )}
+    </>
   );
 }
 
@@ -242,13 +281,7 @@ export function Activity() {
         headerClass: "activity-view-head",
         cellClass: "activity-view-cell",
         cellRenderer: (p: ICellRendererParams<Row>) => (
-          <button
-            onClick={() => setSelected(p.data ?? null)}
-            title="View post"
-            className="activity-view-btn rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <Eye size={15} />
-          </button>
+          <ViewButton onOpen={() => setSelected(p.data ?? null)} />
         ),
       },
     ],
@@ -411,13 +444,7 @@ export function Activity() {
                       {r.date} · {r.detected}
                     </p>
                   </div>
-                  <button
-                    onClick={() => setSelected(r)}
-                    title="View post"
-                    className="shrink-0 rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <Eye size={15} />
-                  </button>
+                  <ViewButton onOpen={() => setSelected(r)} />
                 </div>
               );
             })}
