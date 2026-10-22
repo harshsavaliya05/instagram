@@ -14,3 +14,7 @@ frontend/dist/
 
 # local design tooling artifact (never commit)
 frontend/.impeccable/
+
+# design tooling artifacts
+/.impeccable/
+.pytest_cache/

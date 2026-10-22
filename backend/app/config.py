@@ -1,6 +1,6 @@
 from urllib.parse import quote_plus
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -120,8 +120,9 @@ class Settings(BaseSettings):
         # Triggers the explicit-origin check (wildcard is refused).
         self.cors_list
 
-    class Config:
-        env_file = ".env"
+    # Read backend/.env; unknown keys are ignored so a shared environment
+    # (Docker, CI) can carry extra variables without breaking startup.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

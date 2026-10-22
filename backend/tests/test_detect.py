@@ -1,4 +1,4 @@
-"""Offline detection tests. No network, no DB. Run: .venv/bin/python detect_test.py"""
+"""Offline detection tests. No network, no DB. Run: .venv/bin/python -m pytest tests"""
 
 from app.scraper.detect import (
     FollowFresh,
@@ -27,10 +27,9 @@ assert format_count(2100000) == "2.1M" and format_count(-5) == "—"
 # photo-asset change alerts, and only when both IDs extract cleanly.
 f = ProfileFresh(username="u", bio="new bio", pic_url="pic2", followers=100, following=10)
 assert profile_events(None, f, "active") == []
-evs = profile_events({"bio": "old bio", "pic_url": "pic1"}, f, "active")
-assert len(evs) == 1 and evs[0].type == "Profile update"
-assert "photo" in evs[0].detail.lower()
-assert evs[0].old == "pic1" and evs[0].new == "pic2"
+# Photo changes are decided by the caller's avatar-hash gate now, so this
+# helper must stay a no-op and never invent a profile event on its own.
+assert profile_events({"bio": "old bio", "pic_url": "pic1"}, f, "active") == []
 assert profile_events({"bio": "new bio", "pic_url": "pic2"}, f, "active") == []
 assert profile_events({"bio": "old bio", "pic_url": "pic2"}, f, "active") == []  # bio-only: silent
 assert profile_events({"bio": "x", "pic_url": ""}, f, "active") == []  # unloadable pic: silent
