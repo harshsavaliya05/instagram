@@ -1,18 +1,31 @@
 import logging
+import platform
 import re
+import time
 from contextlib import asynccontextmanager
 
 import sqlalchemy.exc
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from .config import settings
-from .db import ensure_schema
+from .db import ensure_schema, get_db
+from .middleware import RequestContextMiddleware
+from .observability import STARTED_AT, configure_logging, get_request_id
 from .routers import auth_users, data, schedule, sessions, targets
 from .security import client_ip, rate_ok, verify_media_signature
+
+# JSON logs in production, compact lines in development. Must run before the
+# app handles a request, and before uvicorn installs its own access logger.
+configure_logging(
+    settings.LOG_LEVEL,
+    json_logs=settings.LOG_JSON or settings.is_production,
+)
 
 log = logging.getLogger("insta_crm")
 
@@ -38,6 +51,11 @@ async def lifespan(app: FastAPI):
     await worker.start()
     yield
     await worker.stop()
+    # Return pooled connections cleanly instead of letting the process exit
+    # with sockets in an unknown state (matters for rolling restarts).
+    from .db import engine
+
+    engine.dispose()
 
 
 _docs = settings.DEBUG or not settings.is_production
@@ -96,7 +114,7 @@ async def limit_requests(request, call_next):
     Login and weblogin keep their stricter dedicated throttles; this is the
     backstop that stops a single client from hammering reads or write jobs.
     """
-    if request.url.path == "/health":
+    if request.url.path in ("/health", "/ready", "/version"):
         return await call_next(request)
     ip = client_ip(request)
     per_min = settings.RATE_LIMIT_PER_MINUTE
@@ -129,6 +147,8 @@ async def security_headers(request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-site"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     path = request.url.path
     if path not in ("/docs", "/openapi.json") and not path.startswith("/media"):
         response.headers["Content-Security-Policy"] = (
@@ -165,16 +185,73 @@ async def validation_errors(request: Request, exc: RequestValidationError):
 
 @app.exception_handler(Exception)
 async def unhandled_errors(request: Request, exc: Exception):
+    # The formatter attaches the request ID to this line automatically, so the
+    # user only has to quote the ID they see in the response.
     log.exception("Unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal server error."},
+        content={
+            "detail": "Internal server error.",
+            "request_id": get_request_id(),
+        },
     )
 
 
-@app.get("/health")
+@app.get("/health", include_in_schema=False)
 def health():
-    return {"ok": True}
+    """Liveness probe: the process is accepting requests.
+
+    Deliberately does not touch the database — a slow DB must not make an
+    orchestrator kill a healthy API container. Use /ready for that.
+    """
+    return {
+        "ok": True,
+        "version": settings.APP_VERSION,
+        "uptime_sec": int(time.time() - STARTED_AT),
+    }
+
+
+@app.get("/ready", include_in_schema=False)
+def ready(db: Session = Depends(get_db)):
+    """Readiness probe: database reachable + scheduler state.
+
+    Point load balancers and uptime monitors here. Returns 503 (not 500) when
+    the database is down, so the instance is taken out of rotation instead of
+    being treated as crashed.
+    """
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+
+    from .scraper.scheduler import STATUS
+
+    payload = {
+        "ready": db_ok,
+        "db": db_ok,
+        "scheduler": {
+            "running": bool(STATUS.running),
+            "paused": bool(STATUS.paused),
+            "cycle_active": bool(STATUS.cycle_active),
+            "last_cycle": STATUS.last_cycle or "",
+        },
+        "uptime_sec": int(time.time() - STARTED_AT),
+        "version": settings.APP_VERSION,
+    }
+    if not db_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
+
+
+@app.get("/version", include_in_schema=False)
+def version():
+    return {
+        "name": "Insta CRM API",
+        "version": settings.APP_VERSION,
+        "commit": settings.GIT_SHA or "unknown",
+        "python": platform.python_version(),
+    }
 
 
 @app.get("/media/{name}")
@@ -213,12 +290,17 @@ app.include_router(sessions.router)
 app.include_router(data.router)
 app.include_router(schedule.router)
 
+# Added just before CORS so CORS stays outermost (error responses from the
+# inner limiters keep their CORS headers) while every response still gets an
+# X-Request-ID and an access log line.
+app.add_middleware(RequestContextMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-Security-Key-Required"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    expose_headers=["Retry-After", "X-Security-Key-Required", "X-Request-ID"],
     max_age=600,
 )

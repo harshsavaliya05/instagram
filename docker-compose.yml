@@ -56,10 +56,14 @@ services:
       DB_USER: insta_migrator
       DB_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a strong ADMIN_PASSWORD in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       APP_ENV: production
       DEBUG: "false"
       AUTO_SCHEMA: "true"
-    entrypoint: ["python", "-m", "app.seed"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - python -m app.migrate && python -m app.seed
     security_opt:
       - no-new-privileges:true
 

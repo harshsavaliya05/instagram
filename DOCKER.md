@@ -23,8 +23,9 @@ Edit `.env` and set:
 - `LOGIN_SECURITY_KEY` — optional second password asked after a valid password.
   Leave empty to disable. It is a shared server-side secret, **not** real MFA;
   do not reuse a login password.
-- `ADMIN_PASSWORD` — first login for user `harsh`; 8+ chars, uppercase,
-  digit, special character.
+- `ADMIN_USERNAME` — first super-admin (default `admin`).
+- `ADMIN_PASSWORD` — its password; 8+ chars, uppercase, digit, special
+  character. Only used when that username does not exist yet.
 - `ALLOWED_HOSTS` / `CORS_ORIGINS` — your public hostname when deploying.
 
 Generate values:
@@ -40,21 +41,27 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open `http://localhost:8080` and sign in as `harsh` with `ADMIN_PASSWORD`.
+Open `http://localhost:8080` and sign in with `ADMIN_USERNAME` and
+`ADMIN_PASSWORD`.
 
 Startup is deliberately split into one-shot jobs before the API:
 
 1. `db-setup` creates the `insta_migrator` and `insta_app` roles, upgrades
    existing table ownership, and installs the lock-audit table/function.
-2. `migrate` (schema owner) creates/backfills tables and seeds `harsh` once.
+2. `migrate` (schema owner) runs Alembic (`python -m app.migrate`) to
+   create/backfill tables, then seeds the first admin once.
 3. `db-finalize` grants the API DML only, then installs the lock audit triggers.
 4. `backend` starts with `insta_app`; `AUTO_SCHEMA=false`, so it has no DDL.
 
 All three one-shot services should exit with status 0 (`docker compose ps -a`).
 They are idempotent and safe to re-run on an existing `db_data` volume.
 
-The seed only creates `harsh` when the users table is empty, so changing
-`ADMIN_PASSWORD` later does not overwrite the existing password.
+The seed only creates `ADMIN_USERNAME` when that account does not exist, so
+changing `ADMIN_PASSWORD` later does not overwrite the existing password.
+
+Health: `/health` is liveness (no DB), `/ready` is readiness (DB + scheduler,
+503 while the DB is down), `/version` reports the release. Logs are JSON lines
+in production; every request carries an `X-Request-ID`.
 
 ## 3. Verify the lock survives a restart
 

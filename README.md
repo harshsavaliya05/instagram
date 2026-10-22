@@ -64,6 +64,7 @@ prevents invented removals.
 │   │   ├── models.py         # SQLAlchemy models
 │   │   ├── security.py       # JWT, hashing, rate limits
 │   │   └── main.py           # FastAPI app + startup
+│   ├── alembic/              # versioned schema migrations
 │   ├── scripts/              # operational utilities (media repair, export)
 │   ├── tests/                # offline unit tests (no network, no DB)
 │   ├── Dockerfile
@@ -96,8 +97,8 @@ cp .env.docker.example .env      # then edit the values
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080> and sign in as `harsh` with the `ADMIN_PASSWORD`
-from `.env`.
+Open <http://localhost:8080> and sign in with `ADMIN_USERNAME` (default
+`admin`) and the `ADMIN_PASSWORD` from `.env`.
 
 The Compose stack runs one-shot jobs before the API: database roles, schema
 migration + seed, then grants. See **[DOCKER.md](DOCKER.md)** for every variable,
@@ -125,9 +126,15 @@ cp .env.example .env             # set DB_* and JWT_SECRET
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The first run seeds the super-admin `harsh`. Its password comes from
-`ADMIN_PASSWORD`; if unset, a random one is generated and printed once in the
-console.
+The first run seeds the super-admin from `ADMIN_USERNAME` (default `admin`).
+Its password comes from `ADMIN_PASSWORD`; if unset, a random one is generated
+and printed once in the console.
+
+Schema changes are applied with Alembic:
+
+```bash
+.venv/bin/python -m app.migrate     # safe to run on every deploy
+```
 
 ### 3. Frontend
 
@@ -161,6 +168,10 @@ Backend values live in `backend/.env` (or the environment). The important ones:
 | `ALLOWED_HOSTS` | Comma-separated host allow-list |
 | `TRUST_PROXY` | Enable only when a proxy you control overwrites `X-Forwarded-For` |
 | `MAX_TARGETS` | Upper bound on monitored accounts |
+| `ADMIN_USERNAME` | First super-admin created by the seed (default `admin`) |
+| `LOG_LEVEL` | `INFO` normally; `DEBUG` only while diagnosing |
+| `LOG_JSON` | Force JSON logs in development (automatic in production) |
+| `APP_VERSION` / `GIT_SHA` | Reported by `/version`; set by CI on release |
 
 Frontend values live in `frontend/.env`:
 
@@ -173,6 +184,25 @@ Never commit real `.env` files. Both `backend/.env` and `frontend/.env` are
 git-ignored; only the `.example` templates are tracked.
 
 ---
+
+## Operations
+
+Every request carries an `X-Request-ID` (the caller may supply one) and is
+logged with method, path, status and latency. Production logs are one JSON
+object per line, ready for `docker logs`, Loki, CloudWatch or Datadog.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/health` | Liveness: process is up, no database call — used by the container healthcheck |
+| `/ready` | Readiness: database reachable + scheduler state; returns **503** when the DB is down |
+| `/version` | App version, git commit and Python version |
+
+Schema changes are versioned with Alembic. The Docker `migrate` service runs
+the same command automatically before the API starts:
+
+```bash
+cd backend && .venv/bin/python -m app.migrate
+```
 
 ## Tests and checks
 

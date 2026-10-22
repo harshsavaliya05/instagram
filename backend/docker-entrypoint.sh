@@ -9,6 +9,7 @@ Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
 # In Docker the separate `migrate` service runs app.seed as the schema owner;
 # the API then starts with AUTO_SCHEMA=false and a DML-only DB role.
 if [ "${AUTO_SCHEMA:-true}" = "true" ]; then
+    python -m app.migrate
     python -m app.seed
 fi
 
@@ -17,4 +18,6 @@ exec uvicorn app.main:app \
     --port 8000 \
     --workers 1 \
     --proxy-headers \
-    --forwarded-allow-ips='*'
+    --forwarded-allow-ips='*' \
+    --no-server-header \
+    --timeout-graceful-shutdown 30

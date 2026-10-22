@@ -41,6 +41,19 @@ class Settings(BaseSettings):
     MEDIA_URL_TTL_SEC: int = 43_200  # 12 h signed media links
     MAX_TARGETS: int = 200
 
+    # Operations: logging + release identity.
+    LOG_LEVEL: str = "INFO"
+    # JSON is the default in production regardless of this flag; set it to
+    # true in development when you want machine-readable lines too.
+    LOG_JSON: bool = False
+    APP_VERSION: str = "1.0.0"
+    GIT_SHA: str = ""  # injected by CI / the container build (optional)
+
+    # First super-admin created by `python -m app.seed`. The password always
+    # comes from ADMIN_PASSWORD; the old hard-coded "harsh" is still accepted
+    # so existing deployments keep working.
+    ADMIN_USERNAME: str = "admin"
+
     @property
     def jwt_secret(self) -> str:
         """A real secret, stable across restarts.

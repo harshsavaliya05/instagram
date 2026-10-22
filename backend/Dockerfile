@@ -30,6 +30,10 @@ RUN pip install --no-cache-dir -r /app/requirements.txt \
     && chmod -R a+rX /opt/pw-browsers
 
 COPY app /app/app
+# Alembic is needed by the one-shot migrate service (and by
+# `python -m app.migrate` when AUTO_SCHEMA is enabled).
+COPY alembic.ini /app/alembic.ini
+COPY alembic /app/alembic
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN useradd -u 1000 -m appuser \

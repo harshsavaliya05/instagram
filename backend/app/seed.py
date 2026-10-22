@@ -7,18 +7,29 @@ random one is generated and printed once — a password that lives in the source
 code is a password every reader has.
 """
 
+import re
 import secrets
 
+from .config import settings
 from .db import SessionLocal, ensure_schema
 from .models import Setting, User
 from .security import hash_password
 
+ADMIN_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+
 # The migration/seed container runs as the schema owner, so it must create and
 # backfill tables here. The API itself runs as a DML-only role in production.
 ensure_schema()
+
+admin_username = settings.ADMIN_USERNAME.strip().lower()
+if not ADMIN_USERNAME_RE.fullmatch(admin_username):
+    raise SystemExit(
+        "ADMIN_USERNAME must be 3-32 characters: a-z, 0-9, dot, dash, underscore."
+    )
+
 db = SessionLocal()
 
-if not db.query(User).filter_by(username="harsh").first():
+if not db.query(User).filter_by(username=admin_username).first():
     import os
 
     from .schemas import validate_password_strength
@@ -30,13 +41,13 @@ if not db.query(User).filter_by(username="harsh").first():
         raise SystemExit(f"ADMIN_PASSWORD rejected: {exc}") from exc
     db.add(
         User(
-            username="harsh",
+            username=admin_username,
             password_hash=hash_password(password),
             role="super_admin",
             active=True,
         )
     )
-    print(f"Created super admin 'harsh' with password: {password}")
+    print(f"Created super admin '{admin_username}' with password: {password}")
     print("Set ADMIN_PASSWORD before seeding to choose it yourself.")
 
 defaults = {
