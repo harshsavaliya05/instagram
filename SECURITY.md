@@ -51,7 +51,9 @@ the system is unhackable.
   super-admin only (schedule also allows managers); reads require a valid user.
 - **Private media**: `/media/<file>` is no longer a public static mount. The API
   returns short-lived HMAC-signed URLs (`e` + `s`); bare, tampered, expired and
-  path-traversal requests are rejected. This includes login screenshots.
+  path-traversal requests are rejected. This includes login screenshots. Only
+  profile avatars are stored; post, reel and story covers are link-only and are
+  never downloaded or kept on our disk.
 - **Rate/size limits**: per-IP request and write limits, request-body cap, plus
   the stricter login/weblogin throttles. The Docker nginx frontend also caps
   `/api/auth/login` at 30 requests/minute per source (burst 15). The Docker

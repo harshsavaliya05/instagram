@@ -1,5 +1,6 @@
-"""Step-4 media store. Downloads post/reel cover photos via the same
-logged-in session and saves them under backend/media/.
+"""Avatar media store. Downloads profile pictures via the same logged-in
+session and saves them under backend/media/. Post, reel and story covers are
+link-only and are never downloaded here.
 
 Safety rules:
 - Filename comes ONLY from the validated media pk (alnum + underscore).

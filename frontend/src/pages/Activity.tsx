@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgGridReact } from "ag-grid-react";
 import { type ColDef, type ICellRendererParams } from "ag-grid-community";
-import { CalendarDays, Download, Eye, ExternalLink, Play, X } from "lucide-react";
+import { CalendarDays, Download, Eye, ExternalLink, X } from "lucide-react";
 import { useTheme } from "../theme";
 import { darkGrid, lightGrid } from "../gridTheme";
 import { downloadExcel } from "../exportExcel";
@@ -542,111 +542,42 @@ export function Activity() {
                     </p>
                   </div>
                 </div>
-              ) : selected.type === "New story" ? (
-                <div className="mx-auto aspect-[9/16] w-full max-w-[240px] rounded-[28px] bg-gradient-to-b from-[#e60023] via-[#ff8a3d] to-[#ff3d81] p-1">
-                  <div className="relative h-full w-full overflow-hidden rounded-[24px] bg-muted">
-                    {selected.mediaUrl ? (
-                      <>
-                        <MediaImg
-                          src={mediaSrc(selected.mediaUrl)}
-                          alt="Story frame"
-                          className="h-full w-full object-cover"
-                          fallback={
-                            <div className="flex h-full w-full flex-col items-center justify-center text-center text-muted-foreground">
-                              <Eye size={26} />
-                              <p className="mt-2 px-6 text-[13px] font-semibold text-foreground">
-                                Story preview
-                              </p>
-                              <p className="mt-1 px-6 text-[12px]">
-                                Frame could not be loaded.
-                              </p>
-                            </div>
-                          }
-                        />
-                        <span className="absolute bottom-3 left-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">
-                          Story
-                        </span>
-                      </>
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center text-center text-muted-foreground">
-                        <Eye size={26} />
-                        <p className="mt-2 px-6 text-[13px] font-semibold text-foreground">
-                          Story preview
-                        </p>
-                        <p className="mt-1 px-6 text-[12px]">
-                          Frame media was not saved for this story.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : selected.type === "New reel" ? (
-                <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[28px] bg-muted border border-border">
-                  {selected.mediaUrl ? (
-                    <MediaImg
-                      src={mediaSrc(selected.mediaUrl)}
-                      alt="Reel preview"
-                      className="h-full w-full object-cover"
-                      fallback={
-                        <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
-                          <Eye size={26} />
-                          <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
-                            Reel preview
-                          </p>
-                          <p className="mt-1 px-6 text-center text-[12px]">
-                            Video appears here once the scraper saves real media.
-                          </p>
-                        </div>
-                      }
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
-                      <Eye size={26} />
-                      <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
-                        Reel preview
+              ) : (
+                <div className="rounded-2xl border border-border bg-muted p-5">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+                      <ExternalLink size={18} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-foreground">
+                        {selected.type === "New story"
+                          ? "Story"
+                          : selected.type === "New reel"
+                            ? "Reel"
+                            : selected.type === "Deleted"
+                              ? "Removed post"
+                              : "Post"}{" "}
+                        · direct Instagram link
                       </p>
-                      <p className="mt-1 px-6 text-center text-[12px]">
-                        Video appears here once the scraper saves real media.
+                      <p className="mt-0.5 text-[12px] text-muted-foreground">
+                        No image is stored or loaded from our server.
                       </p>
                     </div>
-                  )}
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e60023] text-white shadow-lg">
-                      <Play size={22} fill="currentColor" />
-                    </span>
                   </div>
-                  <span className="absolute bottom-3 right-3 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">
-                    Reel
-                  </span>
-                </div>
-              ) : selected.mediaUrl ? (
-                <div className="overflow-hidden rounded-2xl border border-border bg-black/5">
-                  <MediaImg
-                    src={mediaSrc(selected.mediaUrl)}
-                    alt="Media preview"
-                    className="w-full object-cover max-h-[420px]"
-                    fallback={
-                      <div className="flex aspect-square w-full flex-col items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-                        <Eye size={26} />
-                        <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
-                          Post preview
-                        </p>
-                        <p className="mt-1 px-6 text-center text-[12px]">
-                          Cover not stored for this event.
-                        </p>
-                      </div>
-                    }
-                  />
-                </div>
-              ) : (
-                <div className="flex aspect-square w-full flex-col items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-                  <Eye size={26} />
-                  <p className="mt-2 px-6 text-center text-[13px] font-semibold text-foreground">
-                    Post preview
-                  </p>
-                  <p className="mt-1 px-6 text-center text-[12px]">
-                    Photos appear here once the scraper saves real media.
-                  </p>
+                  {selected.link ? (
+                    <a
+                      href={safeHref(selected.link)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="mt-4 block break-all rounded-xl border border-border bg-background px-3 py-2 text-[12px] font-medium text-foreground underline-offset-2 hover:underline"
+                    >
+                      {selected.link}
+                    </a>
+                  ) : (
+                    <p className="mt-4 text-[12px] text-muted-foreground">
+                      No direct link was stored for this event.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

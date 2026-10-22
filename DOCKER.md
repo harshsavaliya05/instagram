@@ -96,7 +96,8 @@ docker compose down -v       # DELETES database, media, sessions
 ```
 
 Backups: `db_data`, `media`, `sessions` and `profiles` are named volumes.
-Back up `db_data` with `pg_dump`; copy the media volume for images.
+Back up `db_data` with `pg_dump`; copy the media volume for profile avatars.
+Posts, reels and stories are link-only, so their images are not stored.
 
 ## 5. Public deployment checklist
 

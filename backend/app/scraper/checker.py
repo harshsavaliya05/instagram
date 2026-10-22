@@ -59,7 +59,6 @@ FEED_SWEEP_EVERY = 2  # full feed sweep every 2nd check: a same-cycle
 _backoff_until: dict[str, float] = {}
 _fail_count: dict[str, int] = {}
 _feed_skip: dict[int, int] = {}
-_last_rescue: float = 0.0  # last CDN-thumbnail rescue pass (throttled)
 # Following count from IG is approximate: if full fetches repeatedly show
 # no real diff, cool down list-fetching for a while (counts still watched).
 _follow_cooldown_until: dict[int, float] = {}
@@ -195,11 +194,9 @@ def _file_name(path) -> str:
 def _referenced_media(db) -> set[str]:
     """Every local media filename still pointed at by a row.
 
-    Covers post/reel covers (media_items.local_path), profile photos
-    (targets.avatar_url), the last observed picture (profile_checks.pic_url)
-    and — critically — EVERY detection thumbnail (detections.media_url).
-    Detections are permanent history: their covers must never be swept, which
-    is exactly what went wrong when this list forgot them.
+    Avatar files are referenced by targets.avatar_url, profile_checks.pic_url,
+    profile-change detections (media_url / old_text / new_text) and legacy
+    media_items.local_path rows. Post/reel/story covers no longer exist.
     """
     from ..models import Detection, MediaItem, ProfileCheck, Target
 
@@ -216,6 +213,7 @@ def _referenced_media(db) -> set[str]:
             names.add(n)
 
     for col in (MediaItem.local_path, MediaItem.image_url, Detection.media_url,
+                Detection.old_text, Detection.new_text,
                 Target.avatar_url, ProfileCheck.pic_url):
         try:
             for (value,) in db.query(col).all():
@@ -226,50 +224,12 @@ def _referenced_media(db) -> set[str]:
 
 
 async def _rescue_remote_thumbnails(db, request, limit: int = 4) -> None:
-    """Move Activity thumbnails that only have a CDN link onto local disk.
+    """Disabled: Activity is link-only, so no post/reel/story cover is stored.
 
-    Instagram CDN links start returning 403 after a while, so a preview left as
-    an http(s) URL is a time bomb. Detections are permanent history, so heal
-    them while the link still works: a few per pass, at most every 20 minutes,
-    and only recent rows (an old dead link is not worth re-trying forever).
+    Kept as a no-op for older call sites and to make the policy explicit. Only
+    profile avatars are downloaded, by ``_store_avatar``.
     """
-    global _last_rescue
-    now = time.monotonic()
-    if now - _last_rescue < 1200:
-        return
-    _last_rescue = now
-    try:
-        from ..models import Detection
-        from .media_store import save_image
-    except Exception:
-        return
-    try:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=3)
-        rows = (
-            db.query(Detection)
-            .filter(Detection.media_url.like("http%"),
-                    Detection.detected_at >= cutoff)
-            .order_by(Detection.id.desc())
-            .limit(limit)
-            .all()
-        )
-    except Exception:
-        return
-    changed = 0
-    for row in rows:
-        try:
-            name = await save_image(request, row.media_url, f"det_{row.id}")
-        except Exception:
-            continue
-        if not name:
-            continue
-        row.media_url = f"/media/{name}"
-        changed += 1
-    if changed:
-        try:
-            db.commit()
-        except Exception:
-            db.rollback()
+    return
 
 
 def _delete_pruned_files(names, db) -> None:
@@ -1783,20 +1743,10 @@ async def _store_story_frames(db, target, username: str, frames: list[dict],
         if ts < live_cut:
             continue  # expired frame: not a live story
         known.add(pk)
-        saved = ""
-        if ts >= watch_ts and img:
-            try:
-                from .media_store import save_image as _sv
-
-                fn = await _sv(request, img, f"story_{pk}")
-                if fn:
-                    saved = f"/media/{fn}"
-            except Exception:
-                saved = ""
         db.add(MediaItem(
             target_id=target.id, media_pk=pk, kind="story",
             shortcode="", permalink=story_link,
-            caption="", image_url=img[:500], taken_at=ts,
+            caption="", image_url="", taken_at=ts,
         ))
         if ts < watch_ts:
             continue
@@ -1806,7 +1756,7 @@ async def _store_story_frames(db, target, username: str, frames: list[dict],
             detail="New story frame · expires in ~24 h",
             caption="Story frame, expiring soon.",
             link=story_link,
-            media_url=(saved or img)[:1000],
+            media_url="",
             taken_at=ts,
         ))
         added += 1
@@ -2846,7 +2796,6 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
             _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
             db.commit()
             _delete_pruned_files(_dropped, db)  # disk goes only after the commit
-            await _rescue_remote_thumbnails(db, ctx.request)
             _fail_count.pop(monitor_name, None)
             _backoff_until.pop(monitor_name, None)
             await release(monitor_name)
@@ -3032,8 +2981,6 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 continue
                             _seen_d.add(_c)
                             _dedup.append(_d)
-                        from .media_store import save_image as _save_img
-
                         _fired = 0
                         for _d in _dedup:
                             _code = str(_d.get("code") or "").strip()
@@ -3055,7 +3002,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                         target_id=target.id, media_pk=f"code_{_code}",
                                         kind="reel" if _is_reel else "post",
                                         shortcode=_code, permalink=_link,
-                                        caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                        caption=_cap[:2000], image_url="",
                                     ))
                                     _known_ts[_code] = 0
                                 continue
@@ -3071,7 +3018,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                         target_id=target.id, media_pk=f"code_{_code}",
                                         kind="reel" if _is_reel else "post",
                                         shortcode=_code, permalink=_link,
-                                        caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                        caption=_cap[:2000], image_url="",
                                         taken_at=_ts,
                                     ))
                                 _known_ts[_code] = _ts
@@ -3083,22 +3030,13 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 f"New {'reel' if _is_reel else 'post'} published · {_code[:16]}"
                                 f" · uploaded {_up}"
                             )
-                            _img = str(_d.get("img") or "")
-                            _saved = ""
-                            if _img and ctx and (_t2.time() - _ts) < 3 * 86400:
-                                try:
-                                    _s = await _save_img(ctx.request, _img, f"code_{_code}")
-                                    if _s:
-                                        _saved = f"/media/{_s}"
-                                except Exception:
-                                    pass
                             db.add(Detection(
                                 account=tuname,
                                 type="New reel" if _is_reel else "New post",
                                 detail=_detail_txt,
                                 caption=(_cap or "New post detected on profile grid.")[:2000],
                                 link=_link,
-                                media_url=(_saved or _img)[:1000],
+                                media_url="",
                                 taken_at=_ts,
                             ))
                             _fired += 1
@@ -3112,7 +3050,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                     target_id=target.id, media_pk=f"code_{_code}",
                                     kind="reel" if _is_reel else "post",
                                     shortcode=_code, permalink=_link,
-                                    caption=_cap[:2000], image_url=str(_d.get("img") or "")[:500],
+                                    caption=_cap[:2000], image_url="",
                                     taken_at=_ts,
                                 ))
                             _known_ts[_code] = _ts
@@ -3133,30 +3071,22 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 continue
                             _seen_codes.add(_code)
                             _grid.append((
-                                _code, _link, (g.get("img_src") or ""),
+                                _code, _link,
                                 (g.get("alt") or ""), bool(g.get("is_reel")) or ("/reel/" in _link),
                             ))
-                        for _code, _link, _img, _cap, _is_reel in _grid:
+                        for _code, _link, _cap, _is_reel in _grid:
                             if _code in _known_ts:
                                 continue
                             if _max_ts > 0:
                                 # XHR missed it but dated baseline exists:
                                 # genuinely new sighting, no upload date to claim.
-                                _saved = ""
-                                if _img and ctx:
-                                    try:
-                                        _s = await _save_img(ctx.request, _img, f"code_{_code}")
-                                        if _s:
-                                            _saved = f"/media/{_s}"
-                                    except Exception:
-                                        pass
                                 db.add(Detection(
                                     account=tuname,
                                     type="New reel" if _is_reel else "New post",
                                     detail=f"New {'reel' if _is_reel else 'post'} published · {_code[:16]} · spotted {datetime.now(IST).strftime('%d %b %Y')}",
                                     caption=(_cap or "New post detected on profile grid.")[:2000],
                                     link=_link,
-                                    media_url=(_saved or _img)[:1000],
+                                    media_url="",
                                 ))
                                 events_list.append(f"1 new {'reel' if _is_reel else 'post'} (spotted)")
                                 _fired += 1
@@ -3164,7 +3094,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                 target_id=target.id, media_pk=f"code_{_code}",
                                 kind="reel" if _is_reel else "post",
                                 shortcode=_code, permalink=_link,
-                                caption=(_cap or "")[:2000], image_url=(_img or "")[:500],
+                                caption=(_cap or "")[:2000], image_url="",
                             ))
                             _known_ts[_code] = 0
                         # Anchor the newest THREE seen posts: next cycle scrolls
@@ -3315,14 +3245,11 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                         caption=f"Started following {u}.",
                                         link=_profile_link(u),
                                         person=u,
-                                        media_url=await _person_pic(ctx, u),
+                                        media_url="",
                                     ))
                                     events_list.append(f"Followed {u}")
                                 if fire_gone:
                                     for l in gone:
-                                        dpic = (l.pic_url or "") or await _person_pic(ctx, l.followed_username)
-                                        if dpic and not l.pic_url:
-                                            l.pic_url = dpic[:1000]
                                         db.add(Detection(
                                             account=tuname,
                                             type="Following change",
@@ -3330,7 +3257,7 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                                             caption=f"Unfollowed {l.followed_username}.",
                                             link=_profile_link(l.followed_username),
                                             person=l.followed_username,
-                                            media_url=(dpic or "")[:1000],
+                                            media_url="",
                                         ))
                                         events_list.append(f"Unfollowed {l.followed_username}")
                                 # The fresh list REPLACES the old one — delete the
@@ -3428,7 +3355,6 @@ async def _check_inner(monitor_name: str, target_username: str, beat=None) -> st
                     _dropped = _prune_storage(db, target)  # latest 3 posts + current following only
                     db.commit()
                     _delete_pruned_files(_dropped, db)  # disk goes only after the commit
-                    await _rescue_remote_thumbnails(db, ctx.request)
                     if _save_rec is not None:
                         _publish_save(monitor_name, tuname, _save_rec[0], _save_rec[1])
                 except Exception:
@@ -3498,31 +3424,12 @@ def _mark_missing(db, target, monitor, monitor_name: str, tuname: str) -> str:
     return f"{tuname}: not found (possibly renamed)"
 
 
-async def _person_pic(ctx, username: str) -> str:
-    """Best-effort DP of a non-target person (open their profile, take photo).
-
-    Never raises and never arms backoff: a stranger's fetch failing must not
-    disturb the monitor's own status. Empty string on any failure.
-    """
-    try:
-        from .ig_client import fetch_profile
-
-        p = await fetch_profile(ctx, (username or "").strip().lower())
-        from .human import pause as _hpause2
-
-        await _hpause2("person-pic", 1.0, 2.5)  # gentle: diffs can burst
-        return (p.pic_url or "")[:1000]
-    except Exception:
-        return ""
-
-
 async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, beat=None) -> None:
     """Stories, then posts, then following diff. Appends (event, link, media_url)."""
     from datetime import datetime as _dt
     from datetime import timezone as _tz
 
     from ..models import FollowingLink, MediaItem, ProfileCheck
-    from .media_store import save_image
 
     now_epoch = int(_dt.now(_tz.utc).timestamp())
     _park(db)
@@ -3626,10 +3533,6 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             ev.code, fresh.username,
         )
         media_url = ""
-        if ev.type in ("New post", "New reel"):
-            src = next((m.image_url for m in upserts + story_up if m.pk == ev.media_pk), "")
-            saved = await save_image(ctx.request, src, ev.media_pk or "")
-            media_url = f"/media/{saved}" if saved else src
         events.append((ev, link, media_url))
 
     for m in upserts + story_up:
@@ -3645,13 +3548,12 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             db.add(MediaItem(
                 target_id=target.id, media_pk=m.pk, kind=m.kind,
                 shortcode=m.code, permalink=_media_link(m.kind, m.code, fresh.username),
-                caption=m.caption[:2000], image_url=m.image_url[:500],
+                caption=m.caption[:2000], image_url="",
             ))
         else:
             row.last_seen = _dt.now(_tz.utc)
             row.miss_count = 0
-            if m.image_url and not row.image_url:
-                row.image_url = m.image_url[:500]
+            row.image_url = ""
 
     for pk in missing:
         row = by_pk.get(pk)
@@ -3674,7 +3576,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             caption=(row.caption or "Saved copy of the removed post caption for reference.")[:1000],
         )
         link = row.permalink or _profile_link(fresh.username)
-        events.append((ev, link, row.local_path or ""))
+        events.append((ev, link, ""))
 
     for pk in pruned + [pk for pk in story_missing if pk in by_pk and by_pk[pk].kind == "story"]:
         row = by_pk.get(pk)
@@ -3720,7 +3622,6 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
                     f"(IG hides the rest)"
                 )
             prev_users = {l.followed_username.lower(): l.followed_username for l in active}
-            prev_pic = {l.followed_username.lower(): (l.pic_url or "") for l in active}
             fevs = following_events(prev_users, live, had_baseline=True)
             if len(live) < expected:
                 # Capped list: an unseen name is not an unfollow. Keep every
@@ -3739,16 +3640,10 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
                     fevs = [e for e in fevs if e.detail.startswith("Followed")]
             else:
                 _follow_suspect.pop(tid, None)
-            fetched_pic: dict[str, str] = {}
             for ev in fevs:
-                pic = ev.pic_url or prev_pic.get((ev.person or "").lower(), "")
-                if not pic and ev.person:
-                    # Go open their profile and bring the DP. Failure = blank,
-                    # never disturbs this check.
-                    pic = await _person_pic(ctx, ev.person)
-                    if pic:
-                        fetched_pic[(ev.person or "").lower()] = pic
-                events.append((ev, _profile_link(ev.person), pic))
+                # Link-only history: a followed/unfollowed person's DP is not
+                # stored or fetched; the profile URL is the useful record.
+                events.append((ev, _profile_link(ev.person), ""))
             if not fevs:
                 _follow_nodiff[tid] = _follow_nodiff.get(tid, 0) + 1
                 if _follow_nodiff[tid] >= 3:
@@ -3768,7 +3663,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
             for uname, f in live_by_user.items():
                 db.add(FollowingLink(
                     target_id=target.id, followed_pk=f.pk if f.pk.isdigit() else uname,
-                    followed_username=f.username, pic_url=(f.pic_url or "")[:1000],
+                    followed_username=f.username, pic_url="",
                 ))
     elif not last_links:
         # No baseline yet: fetch, but store it ONLY if complete. Otherwise
@@ -3790,7 +3685,7 @@ async def _check_feed(db, target, monitor_name: str, fresh, ctx, events: list, b
                     continue
                 db.add(FollowingLink(
                     target_id=target.id, followed_pk=f.pk if f.pk.isdigit() else f.username.lower(),
-                    followed_username=f.username, pic_url=(f.pic_url or "")[:1000],
+                    followed_username=f.username, pic_url="",
                 ))
         else:
             _follow_cooldown_until[tid] = time.time() + 3600
