@@ -227,7 +227,7 @@ export function Activity() {
       { field: "type", headerName: "Type", sortable: true, filter: true, cellRenderer: TypeBadge, flex: 0.8, minWidth: 80, hide: vw < 900 },
       { field: "detail", headerName: "Detail", sortable: true, filter: true, flex: 2.2, minWidth: 140 },
       { field: "date", headerName: "Date", sortable: true, filter: true, flex: 0.7, minWidth: 70, hide: vw < 480 },
-      { field: "detected", headerName: "Detected", sortable: true, flex: 0.7, minWidth: 70, hide: vw < 900 },
+      { field: "detected", headerName: "Detected", sortable: true, filter: true, width: 188, minWidth: 70, maxWidth: 188, hide: vw < 900 },
       {
         headerName: "",
         width: 44,
