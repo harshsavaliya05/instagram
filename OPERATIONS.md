@@ -167,10 +167,14 @@ copy them off the host** (see below).
 
 The script refuses while a scraping cycle is active, requires you to type
 `RESTORE`, verifies the archive, stops the API and the backup sidecar,
-terminates remaining DB sessions, restores in one transaction, runs Alembic to apply any migrations
-newer than the dump, re-applies grants/triggers (`db-finalize`), and starts
-them again. If it fails, the API stays stopped so nobody writes to a
-half-restored database.
+terminates remaining DB sessions, restores in one transaction, runs Alembic to
+apply any migrations newer than the dump, re-applies grants/triggers
+(`db-finalize`), and starts them again. If it fails, the API stays stopped so
+nobody writes to a half-restored database.
+
+> If the handover ZIP was unpacked with a tool that drops the executable bit
+> (`unzip` on some systems, Windows Explorer), run `chmod +x deploy/*.sh` once,
+> or call the script as `sh deploy/restore.sh ...`.
 
 Restore into a running stack (the roles must already exist). On a brand-new
 host, run `docker compose up -d --build` once, let the one-shot setup finish,
