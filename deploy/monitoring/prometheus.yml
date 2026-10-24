@@ -4,7 +4,8 @@
 # /metrics through Caddy/nginx; it is intentionally unreachable from outside.
 #
 # If you set METRICS_TOKEN in .env, create deploy/monitoring/metrics-token
-# (git-ignored) containing the token and uncomment the authorization block.
+# (git-ignored, chmod 644 so the container's `nobody` user can read it)
+# containing the token and uncomment the authorization block.
 
 global:
   scrape_interval: 15s
@@ -20,4 +21,4 @@ scrape_configs:
       - targets: ["backend:8000"]
     # authorization:
     #   type: Bearer
-    #   credentials_file: /etc/prometheus/metrics-token
+    #   credentials_file: /etc/prometheus/conf/metrics-token

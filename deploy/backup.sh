@@ -29,6 +29,10 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 MEDIA_DIR="${MEDIA_DIR:-/media}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 INTERVAL_HOURS="${BACKUP_INTERVAL_HOURS:-24}"
+BACKUP_UID="${BACKUP_UID:-}"
+BACKUP_GID="${BACKUP_GID:-}"
+case "$BACKUP_UID" in ''|*[!0-9]*) BACKUP_UID="" ;; esac
+case "$BACKUP_GID" in ''|*[!0-9]*) BACKUP_GID="" ;; esac
 
 case "$KEEP_DAYS" in
     ''|*[!0-9]*) KEEP_DAYS=14 ;;
@@ -40,6 +44,19 @@ esac
 [ "$INTERVAL_HOURS" -ge 1 ] || INTERVAL_HOURS=24
 
 mkdir -p "$BACKUP_DIR"
+
+# The Compose sidecar runs as root so it can read 0600 media files owned by
+# the app user. Hand the finished files back to the host UID/GID. Native runs
+# as a normal user simply skip this.
+fix_owner() {
+    [ "$(id -u)" = "0" ] || return 0
+    [ -n "$BACKUP_UID" ] && [ -n "$BACKUP_GID" ] || return 0
+    chown "$BACKUP_UID:$BACKUP_GID" "$1" 2>/dev/null || \
+        echo "[backup] WARN: could not chown $1 to $BACKUP_UID:$BACKUP_GID" >&2
+}
+
+fix_owner "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 
 backup_once() {
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -57,6 +74,7 @@ backup_once() {
         rm -f "$dump"
         return 1
     fi
+    fix_owner "$dump"
 
     # Media is optional: a fresh install may not have avatars/screenshots yet.
     if [ -d "$MEDIA_DIR" ] && [ -n "$(ls -A "$MEDIA_DIR" 2>/dev/null)" ]; then
@@ -71,11 +89,16 @@ backup_once() {
             rm -f "$media"
             return 1
         fi
+        fix_owner "$media"
     fi
 
-    # Only after a complete run: delete old files owned by this script.
+    # Only after a complete run: delete old files owned by this script, then
+    # record success for the healthcheck. A media failure therefore makes the
+    # container unhealthy instead of leaving a fresh DB dump that hides it.
     find "$BACKUP_DIR" -maxdepth 1 -type f -name 'insta-crm-*' \
         -mtime +"$KEEP_DAYS" -delete
+    printf '%s\n' "$stamp" > "$BACKUP_DIR/.last-success"
+    fix_owner "$BACKUP_DIR/.last-success"
 
     echo "[backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) done: $dump"
 }

@@ -77,6 +77,12 @@ if [ "$SRC_DIR/$BASENAME" != "$DEST" ]; then
 fi
 chmod 600 "$DEST"
 
+echo "[restore] verifying dump integrity"
+# The dump is mode 0600 on the host; the db container's postgres user is a
+# different UID, so read the file as container root. pg_restore still connects
+# to Postgres as insta_migrator via the local socket.
+docker compose exec -T -u 0 db pg_restore --list "/backups/$BASENAME" >/dev/null
+
 echo "[restore] stopping the API and the backup sidecar"
 docker compose stop backend
 # The sidecar is stopped best-effort: it may not exist on an older stack.
@@ -91,9 +97,12 @@ docker compose exec -T db psql -U insta_migrator -d postgres \
         WHERE datname = '$DB' AND pid <> pg_backend_pid();" >/dev/null
 
 echo "[restore] restoring $BASENAME"
-docker compose exec -T db pg_restore -U insta_migrator -d "$DB" \
+docker compose exec -T -u 0 db pg_restore -U insta_migrator -d "$DB" \
     --clean --if-exists --no-owner --no-privileges --single-transaction \
     "/backups/$BASENAME"
+
+echo "[restore] applying any newer schema migrations"
+docker compose run --rm --no-deps migrate
 
 echo "[restore] re-applying grants and lock triggers"
 docker compose run --rm --no-deps db-finalize

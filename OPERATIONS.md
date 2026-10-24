@@ -112,7 +112,7 @@ through, or switch Caddy to a DNS challenge (not configured here).
 ### Verify
 
 ```bash
-curl -I https://crm.example.com/health
+curl -sS -D - -o /dev/null https://crm.example.com/health
 curl -sS https://crm.example.com/ready
 # Expect: HTTP/2 200, strict-transport-security, no Server header.
 ```
@@ -142,15 +142,22 @@ log in to Instagram again from the Sessions page.
 
 ```bash
 mkdir -p backups
-# make sure the UID/GID in .env own it:
+# The sidecar runs as root only inside its own container so it can read the
+# API's 0600 media files; it chowns every finished dump back to these IDs.
+# Use your host user so ./backups stays readable without sudo:
 id -u   # -> BACKUP_UID
 id -g   # -> BACKUP_GID
 docker compose up -d backup
 docker compose logs -f backup
 ```
 
-The first backup runs immediately, then every interval. Backups are stored on
-the same disk as the database, so **also copy them off the host** (see below).
+The first backup runs immediately, then every interval. A run writes a hidden
+`.last-success` marker only after the database dump, media archive and
+integrity checks all pass. `docker compose ps backup` reports **unhealthy**
+when that marker is older than the interval plus three hours, so a silently
+failing backup (including media permissions) is visible without digging
+through logs. Backups are stored on the same disk as the database, so **also
+copy them off the host** (see below).
 
 ### Restore (destructive)
 
@@ -159,10 +166,15 @@ the same disk as the database, so **also copy them off the host** (see below).
 ```
 
 The script refuses while a scraping cycle is active, requires you to type
-`RESTORE`, stops the API and the backup sidecar, terminates remaining DB
-sessions, restores in one transaction, re-applies grants/triggers
-(`db-finalize`), and starts them again. If it fails, the API stays stopped so
-nobody writes to a half-restored database.
+`RESTORE`, verifies the archive, stops the API and the backup sidecar,
+terminates remaining DB sessions, restores in one transaction, runs Alembic to apply any migrations
+newer than the dump, re-applies grants/triggers (`db-finalize`), and starts
+them again. If it fails, the API stays stopped so nobody writes to a
+half-restored database.
+
+Restore into a running stack (the roles must already exist). On a brand-new
+host, run `docker compose up -d --build` once, let the one-shot setup finish,
+and only then restore.
 
 Restore media separately (stop the API first so no file is written mid-extract):
 
@@ -226,7 +238,9 @@ The API exposes Prometheus text format at `/metrics` on the private network.
 nginx returns **404** for `/metrics`, so it is not reachable from the internet.
 If the backend network is shared with unrelated containers, set
 `METRICS_TOKEN` and configure `authorization` in
-`deploy/monitoring/prometheus.yml` (see the comment there).
+`deploy/monitoring/prometheus.yml` (see the comment there). Put the token in
+`deploy/monitoring/metrics-token` (git-ignored) and `chmod 644` it so the
+Prometheus container's `nobody` user can read it.
 
 | Series | Meaning |
 | --- | --- |

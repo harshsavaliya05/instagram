@@ -110,7 +110,8 @@ def metrics_token_ok(headers: Mapping[str, str], expected: str) -> bool:
     authorization = headers.get("authorization", "") or ""
     if authorization.lower().startswith("bearer "):
         supplied = authorization[7:].strip()
-    return secrets.compare_digest(supplied, expected)
+    # Compare bytes so a non-ASCII token cannot raise TypeError (and 500).
+    return secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _refresh_runtime_gauges() -> None:
